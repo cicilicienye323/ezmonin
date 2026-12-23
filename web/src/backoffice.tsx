@@ -2,7 +2,7 @@ import { useCallback, useContext, useEffect, useState, type FormEvent, type Reac
 import { api, type LedgerEntry, type LedgerTransaction, type OperatorMe, type Reply } from "./api";
 import { RateChart, VolumeChart } from "./charts";
 import { fill } from "./i18n";
-import { formatIDR, formatMYR } from "./money";
+import { formatIDR, formatMYR, formatRate } from "./money";
 import { accountWords, kindWords, ledgerKinds, sumByCurrency, type LedgerKind } from "./office";
 import { lockTime } from "./pages";
 import { Alert, Field, focusRing, LangContext, LangSwitch, PrimaryButton, useT } from "./ui";
@@ -185,6 +185,7 @@ function Dashboard({ onSignedOut }: { onSignedOut: () => void }) {
   const { lang } = useContext(LangContext);
   const [profit, reloadProfit] = useLoad(api.profit, onSignedOut);
   const [positions, reloadPositions] = useLoad(api.positions, onSignedOut);
+  const [stock, reloadStock] = useLoad(api.stock, onSignedOut);
   const [rates, reloadRates] = useLoad(api.rates, onSignedOut);
   const [volume, reloadVolume] = useLoad(api.volume, onSignedOut);
   const [kind, setKind] = useState("");
@@ -222,6 +223,53 @@ function Dashboard({ onSignedOut }: { onSignedOut: () => void }) {
               ))}
             </div>
             <p className="text-sm text-muted">{fill(t("profitNote"), { count: String(profit.data.paid_count) })}</p>
+          </div>
+        )}
+      </Section>
+
+      <Section title={t("stockTitle")} state={stock} reload={reloadStock}>
+        {stock.kind === "ready" && (
+          <div className="flex flex-col gap-3">
+            {stock.data.available < stock.data.low && (
+              <div className="max-w-[640px]">
+                <Alert title={t("stockLowTitle")} body={t(stock.data.rate_fresh ? "stockLowBuying" : "stockLowNoRate")} />
+              </div>
+            )}
+            <div className="flex flex-wrap gap-4">
+              {([["stockNow", stock.data.stock], ["stockWaiting", stock.data.waiting], ["stockAvailable", stock.data.available]] as const).map(([k, v]) => (
+                <div key={k} className="flex min-w-60 flex-col gap-1 rounded-card bg-panel px-5 py-4">
+                  <span className="text-base font-medium">{t(k)}</span>
+                  <span className={`text-[28px] leading-tight font-extrabold tabular-nums ${k === "stockAvailable" && v < stock.data.low ? "text-bad" : ""}`}>{formatIDR(v)}</span>
+                </div>
+              ))}
+            </div>
+            <p className="text-sm text-muted">{fill(t("stockRule"), { low: formatIDR(stock.data.low), target: formatIDR(stock.data.target) })}</p>
+            <h3 className="text-[17px] font-bold">{t("stockBuysTitle")}</h3>
+            {stock.data.buys.length === 0 ? (
+              <p className="rounded-card bg-panel px-4 py-5 text-base text-muted">{t("stockNoBuys")}</p>
+            ) : (
+              <div className="overflow-x-auto rounded-card border-2 border-line">
+                <table className="w-full min-w-[560px] text-[15px]">
+                  <thead className="bg-panel">
+                    <tr>
+                      {(["colTime", "colRate", "colPaidMyr", "colBought"] as const).map((k) => (
+                        <th key={k} className={`${cell} font-semibold ${k === "colTime" ? "text-left" : "text-right"}`}>{t(k)}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {stock.data.buys.map((b) => (
+                      <tr key={b.created_at} className="border-t border-line/40">
+                        <td className={`${cell} whitespace-nowrap tabular-nums`}>{new Date(b.created_at).toLocaleString(lang === "id" ? "id-ID" : "en-MY", { dateStyle: "short", timeStyle: "short", hourCycle: "h23" })}</td>
+                        <td className={`${cell} text-right tabular-nums`}>{formatRate(b.partner_rate)}</td>
+                        <td className={`${cell} text-right whitespace-nowrap tabular-nums`}>{formatMYR(b.sen)}</td>
+                        <td className={`${cell} text-right font-bold whitespace-nowrap tabular-nums`}>{formatIDR(b.idr)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
       </Section>

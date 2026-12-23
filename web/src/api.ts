@@ -30,6 +30,15 @@ export type LedgerEntry = { account: string | null; sender_name: string | null; 
 export type LedgerTransaction = { id: number; kind: string; key: string; reverses_id: number | null; created_at: string; entries: LedgerEntry[] };
 export type LedgerPage = { transactions: LedgerTransaction[]; next_before?: number };
 export type RateHour = { hour: string; low: number; high: number; last: number; customer_last: number };
+export type Stock = {
+  stock: number;
+  waiting: number;
+  available: number;
+  low: number;
+  target: number;
+  rate_fresh: boolean;
+  buys: { created_at: string; partner_rate: number; idr: number; sen: number }[];
+};
 export type VolumeDay = { day: string; paid_count: number; paid_amount: number; failed_count: number; open_count: number };
 
 export type Reply<T> =
@@ -81,4 +90,5 @@ export const api = {
     call<LedgerPage>("GET", `/api/operator/ledger?${new URLSearchParams({ ...(kind ? { kind } : {}), ...(before ? { before: String(before) } : {}) })}`),
   rates: () => call<{ hours: RateHour[]; scale: 4 }>("GET", "/api/operator/rates"),
   volume: () => call<{ days: VolumeDay[] }>("GET", "/api/operator/volume"),
+  stock: () => call<Stock>("GET", "/api/operator/stock"),
 };
