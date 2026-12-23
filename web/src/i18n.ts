@@ -4,6 +4,8 @@ export const LANGS: readonly Lang[] = ["id", "en"];
 
 // Key in localStorage. Written only when the user presses a language button.
 export const LANG_STORAGE_KEY = "ezmonin.lang";
+// The back office keeps its own choice, so Siti picking ID never changes what an Operator sees.
+export const OFFICE_LANG_STORAGE_KEY = "ezmonin.lang.backoffice";
 
 const id = {
   chooseLanguage: "Pilih bahasa",
@@ -51,6 +53,24 @@ const id = {
   homeErrorBody: "Kamu masih masuk. Tidak ada yang berubah.",
   homeReload: "Muat ulang beranda",
   loading: "Memuat",
+
+  backOffice: "Back office",
+  officeSignInTitle: "Masuk sebagai Operator",
+  emailLabel: "Email",
+  passwordLabel: "Password",
+  passwordPlaceholder: "Minimal 12 karakter",
+  passwordHelp: "Setelah 5 kali salah, akun dikunci 15 menit",
+  officeSignInButton: "Masuk",
+  officeSignInBusy: "Memeriksa…",
+  officeNoSignup: "Akun Operator dibuat oleh administrator. Tidak ada pendaftaran.",
+  officeWrongTitle: "Email atau password salah",
+  officeWrongBody: "Ketik ulang password. Setelah 5 kali salah, akun dikunci 15 menit.",
+  officeLockedBody: "Password salah 5 kali. Data akun tidak berubah. Setelah {time}, coba masuk lagi.",
+  officeOfflineBody: "Kamu belum masuk. Periksa internet, lalu tekan Masuk lagi.",
+  officeSignedIn: "Sudah masuk sebagai Operator",
+  officeEmpty: "Belum ada halaman back office.",
+  officeSignOut: "Keluar",
+  officeReload: "Muat ulang back office",
 };
 
 export type MessageKey = keyof typeof id;
@@ -104,12 +124,30 @@ export const messages: Record<Lang, Record<MessageKey, string>> = {
     homeErrorBody: "You are still signed in. Nothing changed.",
     homeReload: "Reload home",
     loading: "Loading",
+
+    backOffice: "Back office",
+    officeSignInTitle: "Sign in as Operator",
+    emailLabel: "Email",
+    passwordLabel: "Password",
+    passwordPlaceholder: "At least 12 characters",
+    passwordHelp: "After 5 wrong tries the account is locked for 15 minutes",
+    officeSignInButton: "Sign in",
+    officeSignInBusy: "Checking…",
+    officeNoSignup: "Operator accounts are created by an administrator. There is no sign-up.",
+    officeWrongTitle: "Email or password is wrong",
+    officeWrongBody: "Type the password again. After 5 wrong tries the account is locked for 15 minutes.",
+    officeLockedBody: "5 wrong passwords. Nothing in the account changed. Try again after {time}.",
+    officeOfflineBody: "You are not signed in. Check your internet, then press Sign in again.",
+    officeSignedIn: "Signed in as Operator",
+    officeEmpty: "No back office pages yet.",
+    officeSignOut: "Sign out",
+    officeReload: "Reload back office",
   },
 };
 
-// limit: one default for every screen; Operator screens need "en" as their default when they exist.
-export function initialLang(stored: string | null): Lang {
-  return stored === "id" || stored === "en" ? stored : "id";
+// initialLang uses the stored choice, else the fallback: "id" for Pengirim screens, "en" for the back office.
+export function initialLang(stored: string | null, fallback: Lang = "id"): Lang {
+  return stored === "id" || stored === "en" ? stored : fallback;
 }
 
 // fill replaces {name} placeholders in a message.

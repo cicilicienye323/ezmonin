@@ -1,8 +1,9 @@
 import { StrictMode, useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { api, type Me } from "./api";
-import { redirectFor, routeOf, type Session } from "./forms";
-import { initialLang, LANG_STORAGE_KEY, messages, type Lang } from "./i18n";
+import { api, type Me, type OperatorMe, type Reply } from "./api";
+import { OfficeHomePage, OfficeSignInPage, type OfficeState } from "./backoffice";
+import { isOffice, redirectFor, routeOf, type Route, type Session } from "./forms";
+import { initialLang, LANG_STORAGE_KEY, messages, OFFICE_LANG_STORAGE_KEY, type Lang } from "./i18n";
 import { HomePage, LoginPage, SignupPage, type HomeState } from "./pages";
 import { LangContext, LangSwitch } from "./ui";
 import "./index.css";
@@ -10,20 +11,66 @@ import "./index.css";
 type Health = "checking" | "ok" | "databaseUnreachable" | "apiUnreachable";
 
 // Storage can be blocked by browser settings; the page still works, the choice is just not kept.
-function readStoredLang(): string | null {
+function readStoredLang(key: string): string | null {
   try {
-    return localStorage.getItem(LANG_STORAGE_KEY);
+    return localStorage.getItem(key);
   } catch {
     return null;
   }
 }
 
-function storeLang(lang: Lang) {
+function storeLang(key: string, lang: Lang) {
   try {
-    localStorage.setItem(LANG_STORAGE_KEY, lang);
+    localStorage.setItem(key, lang);
   } catch {
     // Not kept after reload, see readStoredLang.
   }
+}
+
+// useLang keeps one area's language: Pengirim screens and the back office each have their own.
+function useLang(key: string, fallback: Lang) {
+  const [lang, setLangState] = useState<Lang>(() => initialLang(readStoredLang(key), fallback));
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
+  const setLang = (l: Lang) => {
+    setLangState(l);
+    storeLang(key, l);
+  };
+  return { lang, setLang };
+}
+
+type SessionState<T> = { kind: "unknown" } | { kind: "out" } | { kind: "error" } | { kind: "in"; me: T };
+
+// useSession asks the API who is signed in, once on mount and again on reload.
+function useSession<T>(fetchMe: () => Promise<Reply<T>>) {
+  const [session, setSession] = useState<SessionState<T>>({ kind: "unknown" });
+  const reload = useCallback(async () => {
+    setSession({ kind: "unknown" });
+    const r = await fetchMe();
+    if (r.ok) setSession({ kind: "in", me: r.data });
+    else if (r.status === 401) setSession({ kind: "out" });
+    else setSession({ kind: "error" });
+  }, [fetchMe]);
+  useEffect(() => {
+    reload();
+  }, [reload]);
+  return { session, setSession, reload };
+}
+
+// A failed check counts as signed in on the home screen (its error state), and as signed out on the forms.
+function sessionFor<T>(session: SessionState<T>, onHome: boolean): Session {
+  if (session.kind === "in") return "in";
+  if (session.kind === "out") return "out";
+  return session.kind === "error" && !onHome ? "out" : "unknown";
+}
+
+type Go = (to: string, replace?: boolean) => void;
+
+function useRedirect(target: string | null, go: Go) {
+  useEffect(() => {
+    if (target) go(target, true);
+  }, [target, go]);
 }
 
 function StatusPage({ lang }: { lang: Lang }) {
@@ -53,16 +100,75 @@ function StatusPage({ lang }: { lang: Lang }) {
   );
 }
 
-type SessionState = { kind: "unknown" } | { kind: "out" } | { kind: "error" } | { kind: "in"; me: Me };
+function SenderApp({ route, go }: { route: Route; go: Go }) {
+  const langState = useLang(LANG_STORAGE_KEY, "id");
+  const { session, setSession, reload } = useSession<Me>(api.me);
+  const target = redirectFor(route, sessionFor(session, route === "home"));
+  useRedirect(target, go);
+
+  const signedIn = (me: Me) => {
+    setSession({ kind: "in", me });
+    go("/", true);
+  };
+
+  let page = null;
+  if (route === "status") page = <StatusPage lang={langState.lang} />;
+  // While the session check runs, the forms stay hidden so a signed-in visitor never sees them flash.
+  else if (target || (route !== "home" && session.kind === "unknown")) page = null;
+  else if (route === "signup") page = <SignupPage go={go} onSignedIn={signedIn} />;
+  else if (route === "login") page = <LoginPage go={go} onSignedIn={signedIn} />;
+  else if (route === "home") {
+    const state: HomeState = session.kind === "in" ? { kind: "ready", me: session.me } : session.kind === "error" ? { kind: "error" } : { kind: "loading" };
+    page = (
+      <HomePage
+        state={state}
+        reload={reload}
+        onSignedOut={() => {
+          setSession({ kind: "out" });
+          go("/masuk", true);
+        }}
+      />
+    );
+  }
+  return <LangContext.Provider value={langState}>{page}</LangContext.Provider>;
+}
+
+// OfficeApp is the back office: its own Operator session, and English unless the Operator picked ID.
+function OfficeApp({ route, go }: { route: Route; go: Go }) {
+  const langState = useLang(OFFICE_LANG_STORAGE_KEY, "en");
+  const { session, setSession, reload } = useSession<OperatorMe>(api.operatorMe);
+  const target = redirectFor(route, sessionFor(session, route === "office"));
+  useRedirect(target, go);
+
+  let page = null;
+  if (target || (route === "officeSignIn" && session.kind === "unknown")) page = null;
+  else if (route === "officeSignIn")
+    page = (
+      <OfficeSignInPage
+        onSignedIn={(me) => {
+          setSession({ kind: "in", me });
+          go("/backoffice", true);
+        }}
+      />
+    );
+  else if (route === "office") {
+    const state: OfficeState = session.kind === "in" ? { kind: "ready", me: session.me } : session.kind === "error" ? { kind: "error" } : { kind: "loading" };
+    page = (
+      <OfficeHomePage
+        state={state}
+        reload={reload}
+        onSignedOut={() => {
+          setSession({ kind: "out" });
+          go("/backoffice/sign-in", true);
+        }}
+      />
+    );
+  }
+  return <LangContext.Provider value={langState}>{page}</LangContext.Provider>;
+}
 
 function App() {
-  const [lang, setLangState] = useState<Lang>(() => initialLang(readStoredLang()));
   const [path, setPath] = useState(() => location.pathname);
-  const [session, setSession] = useState<SessionState>({ kind: "unknown" });
-
-  useEffect(() => {
-    document.documentElement.lang = lang;
-  }, [lang]);
 
   useEffect(() => {
     const onPop = () => setPath(location.pathname);
@@ -76,59 +182,8 @@ function App() {
     setPath(to);
   }, []);
 
-  const loadMe = useCallback(async () => {
-    setSession({ kind: "unknown" });
-    const r = await api.me();
-    if (r.ok) setSession({ kind: "in", me: r.data });
-    else if (r.status === 401) setSession({ kind: "out" });
-    else setSession({ kind: "error" });
-  }, []);
-
-  useEffect(() => {
-    loadMe();
-  }, [loadMe]);
-
   const route = routeOf(path);
-  // A failed check counts as signed in on home (the error state), and as signed out on the forms.
-  const sessionForRoute: Session =
-    session.kind === "in" ? "in" : session.kind === "out" ? "out" : session.kind === "error" && route !== "home" ? "out" : "unknown";
-  const target = redirectFor(route, sessionForRoute);
-
-  useEffect(() => {
-    if (target) go(target, true);
-  }, [target, go]);
-
-  function setLang(l: Lang) {
-    setLangState(l);
-    storeLang(l);
-  }
-
-  const signedIn = (me: Me) => {
-    setSession({ kind: "in", me });
-    go("/", true);
-  };
-
-  let page;
-  if (route === "status") page = <StatusPage lang={lang} />;
-  // While the session check runs, the forms stay hidden so a signed-in visitor never sees them flash.
-  else if (target || (route !== "home" && session.kind === "unknown")) page = null;
-  else if (route === "signup") page = <SignupPage go={go} onSignedIn={signedIn} />;
-  else if (route === "login") page = <LoginPage go={go} onSignedIn={signedIn} />;
-  else if (route === "home") {
-    const state: HomeState = session.kind === "in" ? { kind: "ready", me: session.me } : session.kind === "error" ? { kind: "error" } : { kind: "loading" };
-    page = (
-      <HomePage
-        state={state}
-        reload={loadMe}
-        onSignedOut={() => {
-          setSession({ kind: "out" });
-          go("/masuk", true);
-        }}
-      />
-    );
-  }
-
-  return <LangContext.Provider value={{ lang, setLang }}>{page}</LangContext.Provider>;
+  return isOffice(route) ? <OfficeApp route={route} go={go} /> : <SenderApp route={route} go={go} />;
 }
 
 createRoot(document.getElementById("root")!).render(

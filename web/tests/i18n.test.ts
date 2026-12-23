@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { initialLang, messages } from "../src/i18n.ts";
+import { initialLang, LANG_STORAGE_KEY, messages, OFFICE_LANG_STORAGE_KEY } from "../src/i18n.ts";
 
 test("first visit opens in Indonesian", () => {
   assert.equal(initialLang(null), "id");
@@ -21,4 +21,10 @@ test("every word exists in Indonesian and English", () => {
 
 test("English chosen before a reload stays English", () => {
   assert.equal(initialLang("en"), "en");
+});
+
+test("the back office opens in English on a first visit, apart from the sender choice", () => {
+  assert.notEqual(OFFICE_LANG_STORAGE_KEY, LANG_STORAGE_KEY);
+  assert.equal(initialLang(null, "en"), "en");
+  assert.equal(initialLang("id", "en"), "id");
 });

@@ -1,6 +1,7 @@
 // Calls to the EZMonin API. Errors come back as {error: "<code>"}; the screens translate the code.
 
 export type Me = { role: "sender"; name: string; phone: string };
+export type OperatorMe = { role: "operator"; name: string; email: string };
 
 export type Reply<T> =
   | { ok: true; data: T }
@@ -29,4 +30,7 @@ export const api = {
   signup: (name: string, phone: string, pin: string) => call<Me>("POST", "/api/signup", { name, phone, pin }),
   login: (phone: string, pin: string) => call<Me>("POST", "/api/login", { phone, pin }),
   logout: () => call<object>("POST", "/api/logout", {}),
+  operatorMe: () => call<OperatorMe>("GET", "/api/operator/me"),
+  operatorLogin: (email: string, password: string) => call<OperatorMe>("POST", "/api/operator/login", { email, password }),
+  operatorLogout: () => call<object>("POST", "/api/operator/logout", {}),
 };

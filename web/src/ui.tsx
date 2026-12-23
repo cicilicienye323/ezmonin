@@ -10,7 +10,7 @@ export function useT() {
   return (key: MessageKey) => messages[lang][key];
 }
 
-const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink";
+export const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink";
 
 export function LangSwitch() {
   const { lang, setLang } = useContext(LangContext);
@@ -76,13 +76,15 @@ type FieldProps = {
   help?: string;
   placeholder?: string;
   prefix?: string;
-  type?: "text" | "tel";
+  type?: "text" | "tel" | "email" | "password";
   autoComplete?: string;
+  invalid?: boolean;
 };
 
-export function Field({ label, value, onChange, error, help, placeholder, prefix, type = "text", autoComplete }: FieldProps) {
+// invalid marks the box red without replacing the help text, like a wrong password.
+export function Field({ label, value, onChange, error, help, placeholder, prefix, type = "text", autoComplete, invalid }: FieldProps) {
   const id = useId();
-  const box = error ? "border-bad" : "border-line focus-within:border-ink";
+  const box = error || invalid ? "border-bad" : "border-line focus-within:border-ink";
   return (
     <div className="flex flex-col gap-1.5">
       <label htmlFor={id} className="text-[15px] font-medium">{label}</label>
@@ -96,7 +98,7 @@ export function Field({ label, value, onChange, error, help, placeholder, prefix
           value={value}
           placeholder={placeholder}
           onChange={(e) => onChange(e.target.value)}
-          aria-invalid={error ? true : undefined}
+          aria-invalid={error || invalid ? true : undefined}
           aria-describedby={error || help ? `${id}-help` : undefined}
           className="min-w-0 flex-1 bg-transparent text-[17px] font-semibold outline-none placeholder:font-normal placeholder:text-muted"
         />
@@ -107,7 +109,7 @@ export function Field({ label, value, onChange, error, help, placeholder, prefix
 }
 
 // PinField is one real password input laid over six drawn boxes, so keyboards, paste and screen readers just work.
-export function PinField({ label, value, onChange, error, help, autoComplete, invalid, digitsInHelp }: Omit<FieldProps, "placeholder" | "prefix" | "type"> & { invalid?: boolean; digitsInHelp?: boolean }) {
+export function PinField({ label, value, onChange, error, help, autoComplete, invalid, digitsInHelp }: Omit<FieldProps, "placeholder" | "prefix" | "type"> & { digitsInHelp?: boolean }) {
   const id = useId();
   const [focused, setFocused] = useState(false);
   return (
@@ -143,14 +145,15 @@ export function PinField({ label, value, onChange, error, help, autoComplete, in
   );
 }
 
-export function PrimaryButton({ children, busy, type = "submit", onClick }: { children: ReactNode; busy?: boolean; type?: "submit" | "button"; onClick?: () => void }) {
+// fit sizes the button to its text instead of the full width, for wide back office screens.
+export function PrimaryButton({ children, busy, type = "submit", onClick, fit }: { children: ReactNode; busy?: boolean; type?: "submit" | "button"; onClick?: () => void; fit?: boolean }) {
   return (
     <button
       type={type}
       onClick={onClick}
       disabled={busy}
       aria-busy={busy || undefined}
-      className={`h-14 w-full cursor-pointer rounded-full bg-primary px-6 text-base font-bold text-on-primary disabled:cursor-wait disabled:bg-muted ${focusRing}`}
+      className={`h-14 ${fit ? "w-fit px-12" : "w-full px-6"} cursor-pointer rounded-full bg-primary text-base font-bold text-on-primary disabled:cursor-wait disabled:bg-muted ${focusRing}`}
     >
       {children}
     </button>

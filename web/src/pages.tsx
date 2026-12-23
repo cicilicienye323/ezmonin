@@ -10,8 +10,8 @@ type Problem = { title: string; body: string } | null;
 
 const fieldCodes = new Set(["invalid_name", "invalid_phone", "invalid_pin", "weak_pin", "pin_mismatch"]);
 
-function lockTime(iso: string, lang: string): string {
-  return new Intl.DateTimeFormat(lang === "id" ? "id-ID" : "en-MY", { hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
+export function lockTime(iso: string, lang: string): string {
+  return new Intl.DateTimeFormat(lang === "id" ? "id-ID" : "en-MY", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
 }
 
 export function SignupPage({ go, onSignedIn }: Nav) {
