@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"ezmonin/internal/account"
+	"ezmonin/internal/ledger"
 )
 
 const (
@@ -58,6 +59,7 @@ func (a *authServer) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/login", jsonOnly(a.login))
 	mux.HandleFunc("POST /api/logout", jsonOnly(a.logout))
 	mux.HandleFunc("GET /api/me", a.me)
+	mux.HandleFunc("GET /api/wallet", a.wallet)
 	a.operatorRoutes(mux)
 }
 
@@ -262,6 +264,10 @@ func (a *authServer) signup(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
+		// Every Pengirim has an MYR wallet from the first moment, opened in the same transaction.
+		if _, err := ledger.OpenWallet(r.Context(), tx, id); err != nil {
+			return err
+		}
 		token, err = a.newSession(r.Context(), tx, senderKind, id)
 		return err
 	})
@@ -282,6 +288,21 @@ func (a *authServer) me(w http.ResponseWriter, r *http.Request) {
 	if who, ok := a.session(w, r, senderKind); ok {
 		writeJSON(w, http.StatusOK, senderView{Role: "sender", Name: who.name, Phone: who.key})
 	}
+}
+
+// wallet returns the signed-in Pengirim's own wallet; there is no id to swap.
+// The balance is an integer in sen, the screen turns it into RM.
+func (a *authServer) wallet(w http.ResponseWriter, r *http.Request) {
+	who, ok := a.session(w, r, senderKind)
+	if !ok {
+		return
+	}
+	_, balance, err := ledger.Wallet(r.Context(), a.db, who.id)
+	if err != nil {
+		serverError(w, "wallet", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"currency": "MYR", "scale": 2, "balance": balance})
 }
 
 // session finds the account behind this browser's cookie of kind k and moves the session end
