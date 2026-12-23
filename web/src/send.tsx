@@ -5,6 +5,7 @@ import { fill } from "./i18n";
 import { formatIDR, formatMYR, formatRate, sendAmount } from "./money";
 import { lockTime } from "./pages";
 import { channelName } from "./recipients";
+import { transferSteps } from "./timeline";
 import { Alert, Field, LangContext, PinField, PrimaryButton, Screen, TextButton, Topbar, useT } from "./ui";
 
 type Go = (to: string, replace?: boolean) => void;
@@ -273,6 +274,35 @@ export function SendPage({ go, onSignedOut }: { go: Go; onSignedOut: () => void 
 type TransferState = { kind: "loading" } | { kind: "error" } | { kind: "ready"; transfer: Transfer; balance: number | null };
 
 // The screen reads the transfer again every 2 seconds for 60 seconds until the payout is final.
+const marker = {
+  done: "border-ok bg-ok text-on-primary",
+  waiting: "border-line bg-surface text-transparent",
+  failed: "border-bad bg-bad text-on-primary",
+};
+
+// Timeline shows the five steps with the server's time of each; a step not reached yet is grey.
+function Timeline({ transfer }: { transfer: Transfer }) {
+  const t = useT();
+  const { lang } = useContext(LangContext);
+  return (
+    <ol aria-label={t("stepsLabel")} className="flex flex-col gap-3">
+      {transferSteps(transfer, channelName[transfer.recipient.channel]).map((s) => (
+        <li key={s.key} className="flex items-start gap-3">
+          <span aria-hidden="true" className={`mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border-2 text-[12px] font-bold ${marker[s.state]}`}>
+            {s.state === "failed" ? "!" : "✓"}
+          </span>
+          <span className={`flex-1 text-[15px] leading-6 break-words ${s.state === "waiting" ? "text-muted" : "font-semibold"} ${s.state === "failed" ? "text-bad" : ""}`}>
+            {fill(t(s.key), { ...s.values, ...(s.reason ? { reason: t(s.reason) } : {}) })}
+          </span>
+          <span className="text-[15px] leading-6 text-muted tabular-nums">
+            {s.state === "waiting" ? t("stepWaiting") : s.at ? lockTime(s.at, lang) : ""}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 const pollEvery = 2000;
 const pollFor = 60000;
 const isFinal = (s: TransferStatus) => s === "paid" || s === "failed";
@@ -338,6 +368,14 @@ export function TransferPage({ id, go, onSignedOut }: { id: string; go: Go; onSi
               <h1 className="text-[26px] leading-tight font-bold break-words">{title}</h1>
               <p className="text-[15px] leading-6 font-medium">{body}</p>
             </div>
+            <Timeline transfer={state.transfer} />
+            {state.transfer.notice && (
+              <div className="flex flex-col gap-2 rounded-card bg-panel px-4 py-3.5">
+                <span className="text-[15px] font-bold">{t("noticeTitle")}</span>
+                <p className="rounded-xl bg-surface px-3 py-2.5 text-[15px] leading-6 break-words">{state.transfer.notice}</p>
+                <span className="text-[13px] text-muted">{t("noticeNote")}</span>
+              </div>
+            )}
             <div className="flex flex-col gap-2 rounded-card border-2 border-line px-4 py-3.5">
               <Row label={t("toRow")}>
                 <span className="break-words">

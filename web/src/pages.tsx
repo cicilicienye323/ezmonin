@@ -1,8 +1,9 @@
 import { useCallback, useContext, useEffect, useState, type FormEvent } from "react";
-import { api, type Me } from "./api";
+import { api, type Me, type Transfer } from "./api";
 import { checkSignup, type FieldErrors } from "./forms";
 import { fill, type MessageKey } from "./i18n";
 import { formatMYR } from "./money";
+import { statusKey } from "./timeline";
 import { Alert, Field, LangContext, PinField, PrimaryButton, Screen, SecondaryButton, SwitchLink, TextButton, Topbar, useT } from "./ui";
 
 type Nav = { go: (path: string) => void; onSignedIn: (me: Me) => void };
@@ -131,15 +132,22 @@ function amountSize(text: string): string {
 
 type WalletState = { kind: "loading" } | { kind: "error" } | { kind: "ready"; balance: number };
 
+// limit: the home screen shows the newest 5; the API gives up to 20.
+const recentCount = 5;
+
 export function HomePage({ state, reload, onSignedOut, go }: { state: HomeState; reload: () => void; onSignedOut: () => void; go: (path: string) => void }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
   const [wallet, setWallet] = useState<WalletState>({ kind: "loading" });
 
+  const [recent, setRecent] = useState<Transfer[]>([]);
+
   const loadWallet = useCallback(async () => {
     setWallet({ kind: "loading" });
-    const r = await api.wallet();
+    const [r, list] = await Promise.all([api.wallet(), api.transfers()]);
     setWallet(r.ok ? { kind: "ready", balance: r.data.balance } : { kind: "error" });
+    // The list is extra: when it fails to load, the section stays hidden and the balance still shows.
+    setRecent(list.ok ? list.data.transfers.slice(0, recentCount) : []);
   }, []);
 
   // The balance loads once the account is known, and again after every reload of the account.
@@ -191,6 +199,25 @@ export function HomePage({ state, reload, onSignedOut, go }: { state: HomeState;
             <Alert title={t("homeErrorTitle")} body={t("homeErrorBody")} />
             <PrimaryButton type="button" onClick={state.kind === "error" ? reload : loadWallet}>{t("homeReload")}</PrimaryButton>
           </>
+        )}
+        {view === "ready" && recent.length > 0 && (
+          <section aria-labelledby="recent-title" className="flex flex-col gap-3">
+            <h2 id="recent-title" className="text-[17px] font-bold">{t("recentTitle")}</h2>
+            <ul className="flex flex-col gap-2">
+              {recent.map((tr) => (
+                <li key={tr.id}>
+                  <button type="button" onClick={() => go(`/kiriman/${tr.id}`)}
+                    className="flex min-h-14 w-full items-center justify-between gap-3 rounded-card border-2 border-line px-4 py-3 text-left focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ink">
+                    <span className="flex min-w-0 flex-col">
+                      <span className="text-[15px] font-bold break-words">{tr.recipient.holder_name}</span>
+                      <span className={`text-[13px] font-semibold ${tr.status === "failed" ? "text-bad" : tr.status === "paid" ? "text-ok" : "text-muted"}`}>{t(statusKey(tr.status))}</span>
+                    </span>
+                    <span className="text-[15px] font-bold tabular-nums">{formatMYR(tr.total)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
         <TextButton onClick={() => go("/penerima")}>{t("recipientsLink")}</TextButton>
         <TextButton onClick={logout} busy={busy}>{t("logoutButton")}</TextButton>
