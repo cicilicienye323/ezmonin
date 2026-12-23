@@ -2,10 +2,11 @@ import { StrictMode, useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { api, type Me, type OperatorMe, type Reply } from "./api";
 import { OfficeHomePage, OfficeSignInPage, type OfficeState } from "./backoffice";
-import { isOffice, redirectFor, routeOf, signedInArea, topupIdOf, type Route, type Session } from "./forms";
+import { isOffice, redirectFor, routeOf, signedInArea, topupIdOf, transferIdOf, type Route, type Session } from "./forms";
 import { initialLang, LANG_STORAGE_KEY, messages, OFFICE_LANG_STORAGE_KEY, type Lang } from "./i18n";
 import { HomePage, LoginPage, SignupPage, type HomeState } from "./pages";
 import { NewRecipientPage, RecipientsPage } from "./recipients";
+import { SendPage, TransferPage } from "./send";
 import { TopupPage, TopupResultPage } from "./topup";
 import { LangContext, LangSwitch } from "./ui";
 import "./index.css";
@@ -117,6 +118,7 @@ function SenderApp({ route, path, go }: { route: Route; path: string; go: Go }) 
     go("/masuk", true);
   }, [setSession, go]);
   const topupId = topupIdOf(path);
+  const transferId = transferIdOf(path);
 
   let page = null;
   if (route === "status") page = <StatusPage lang={langState.lang} />;
@@ -128,6 +130,8 @@ function SenderApp({ route, path, go }: { route: Route; path: string; go: Go }) 
   else if (route === "topupResult" && topupId) page = <TopupResultPage key={topupId} id={topupId} go={go} onSignedOut={signedOut} />;
   else if (route === "recipients") page = <RecipientsPage go={go} onSignedOut={signedOut} />;
   else if (route === "newRecipient") page = <NewRecipientPage go={go} onSignedOut={signedOut} />;
+  else if (route === "send") page = <SendPage go={go} onSignedOut={signedOut} />;
+  else if (route === "transfer" && transferId) page = <TransferPage key={transferId} id={transferId} go={go} onSignedOut={signedOut} />;
   else if (route === "home") {
     const state: HomeState = session.kind === "in" ? { kind: "ready", me: session.me } : session.kind === "error" ? { kind: "error" } : { kind: "loading" };
     page = <HomePage state={state} reload={reload} onSignedOut={signedOut} go={go} />;

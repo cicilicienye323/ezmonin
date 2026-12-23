@@ -8,7 +8,7 @@ type Go = (to: string, replace?: boolean) => void;
 type Problem = { title: string; body: string } | null;
 
 // Brand names stay as they are in both languages.
-const channelName: Record<Channel, string> = { ID_BRI: "BRI", ID_DANA: "DANA", ID_GOPAY: "GoPay" };
+export const channelName: Record<Channel, string> = { ID_BRI: "BRI", ID_DANA: "DANA", ID_GOPAY: "GoPay" };
 const channels: Channel[] = ["ID_BRI", "ID_DANA", "ID_GOPAY"];
 const maxRecipients = 20;
 

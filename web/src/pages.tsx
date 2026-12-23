@@ -180,7 +180,8 @@ export function HomePage({ state, reload, onSignedOut, go }: { state: HomeState;
             </>
           )}
         </div>
-        <div className="mt-8 pb-3">
+        <div className="mt-8 flex flex-col gap-3 pb-3">
+          <PrimaryButton type="button" onClick={() => go("/kirim")}>{t("sendTitle")}</PrimaryButton>
           <SecondaryButton onClick={() => go("/topup")}>{t("topupTitle")}</SecondaryButton>
         </div>
       </Topbar>

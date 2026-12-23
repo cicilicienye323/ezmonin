@@ -8,6 +8,9 @@ export type Topup = { id: number; amount: number; status: TopupStatus; checkout_
 export type Channel = "ID_BRI" | "ID_DANA" | "ID_GOPAY";
 // holder_name is the name the bank has, never what the Pengirim typed.
 export type Recipient = { id: number; label: string; channel: Channel; account: string; holder_name: string };
+// Rates are at scale 4 (35000000 = Rp3.500 per RM), amounts in sen, idr_amount in whole Rupiah.
+export type Quote = { id: number; amount: number; fee: number; total: number; rate: number; scale: 4; idr_amount: number; rate_at: string; expires_at: string };
+export type Transfer = Omit<Quote, "expires_at"> & { status: "held"; created_at: string; recipient: Recipient };
 
 export type Reply<T> =
   | { ok: true; data: T }
@@ -43,6 +46,11 @@ export const api = {
   recipients: () => call<{ recipients: Recipient[] }>("GET", "/api/recipients"),
   saveRecipient: (label: string, channel: Channel, account: string, name: string) =>
     call<Recipient>("POST", "/api/recipients", { label, channel, account, name }),
+  quote: (amount: number) => call<Quote>("POST", "/api/quotes", { amount }),
+  // key is one per transfer the Pengirim means to make; sending it again returns the same transfer.
+  send: (quoteId: number, recipientId: number, pin: string, key: string) =>
+    call<Transfer>("POST", "/api/transfers", { quote_id: quoteId, recipient_id: recipientId, pin, key }),
+  transfer: (id: string) => call<Transfer>("GET", `/api/transfers/${encodeURIComponent(id)}`),
   operatorMe: () => call<OperatorMe>("GET", "/api/operator/me"),
   operatorLogin: (email: string, password: string) => call<OperatorMe>("POST", "/api/operator/login", { email, password }),
   operatorLogout: () => call<object>("POST", "/api/operator/logout", {}),

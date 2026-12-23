@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { formatMYR, parseMYR, topupAmount } from "../src/money.ts";
+import { formatIDR, formatMYR, formatRate, parseMYR, sendAmount, topupAmount } from "../src/money.ts";
 
 // Expected text worked out by hand in the EZM-5 spec, Tampilan table.
 test("sen become RM with two decimals and comma thousands", () => {
@@ -41,4 +41,22 @@ test("a top-up is RM10 to RM5,000", () => {
   assert.equal(topupAmount("9.99"), null);
   assert.equal(topupAmount("5000.01"), null);
   assert.equal(topupAmount("50.555"), null);
+});
+
+test("transfer amounts stay within RM10 to RM5,000", () => {
+  assert.equal(sendAmount("10"), 1000);
+  assert.equal(sendAmount("5,000"), 500000);
+  assert.equal(sendAmount("12.34"), 1234);
+  assert.equal(sendAmount("9.99"), null);
+  assert.equal(sendAmount("5000.01"), null);
+  assert.equal(sendAmount("abc"), null);
+});
+
+test("Rupiah and rates are written the Indonesian way", () => {
+  assert.equal(formatIDR(1750000), "Rp1.750.000");
+  assert.equal(formatIDR(53827), "Rp53.827");
+  assert.equal(formatIDR(500), "Rp500");
+  assert.equal(formatIDR(21810000), "Rp21.810.000");
+  assert.equal(formatRate(35000000), "Rp3.500");
+  assert.equal(formatRate(43620000), "Rp4.362");
 });

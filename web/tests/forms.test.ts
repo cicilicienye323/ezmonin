@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkSignup, isOffice, maskAccount, onlyDigits, redirectFor, routeOf, topupIdOf } from "../src/forms.ts";
+import { checkSignup, isOffice, maskAccount, onlyDigits, redirectFor, routeOf, topupIdOf, transferIdOf } from "../src/forms.ts";
 
 test("a second PIN that differs is refused before sending", () => {
   assert.deepEqual(checkSignup("482915", "482916"), { pin2: "pin_mismatch" });
@@ -77,4 +77,12 @@ test("recipient screens need a Pengirim session", () => {
   assert.equal(redirectFor(routeOf("/penerima/baru/"), "out"), "/masuk");
   assert.equal(redirectFor(routeOf("/penerima/baru"), "in"), null);
   assert.equal(routeOf("/penerima/lain"), "notFound");
+});
+
+test("send screens need a Pengirim session and read the transfer id", () => {
+  assert.equal(redirectFor(routeOf("/kirim"), "out"), "/masuk");
+  assert.equal(redirectFor(routeOf("/kiriman/7"), "out"), "/masuk");
+  assert.equal(redirectFor(routeOf("/kirim/"), "in"), null);
+  assert.equal(transferIdOf("/kiriman/7/"), "7");
+  assert.equal(routeOf("/kiriman/abc"), "notFound");
 });

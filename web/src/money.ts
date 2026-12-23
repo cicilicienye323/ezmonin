@@ -29,3 +29,24 @@ export function topupAmount(text: string): number | null {
   const sen = parseMYR(text);
   return sen !== null && sen >= TOPUP_MIN && sen <= TOPUP_MAX ? sen : null;
 }
+
+// A transfer is RM10.00 to RM5,000.00 before the fee; the API checks the same limits.
+export const SEND_MIN = 1000;
+export const SEND_MAX = 500000;
+
+// sendAmount is the sen of a valid transfer amount, or null when the text is not one.
+export function sendAmount(text: string): number | null {
+  const sen = parseMYR(text);
+  return sen !== null && sen >= SEND_MIN && sen <= SEND_MAX ? sen : null;
+}
+
+// formatIDR writes whole Rupiah the Indonesian way in both languages: Rp1.750.000.
+export function formatIDR(rupiah: number): string {
+  const digits = String(Math.abs(Math.trunc(rupiah))).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  return `${rupiah < 0 ? "-" : ""}Rp${digits}`;
+}
+
+// formatRate writes a rate at scale 4 in Rupiah: 35000000 is Rp3.500. Customer rates are whole Rupiah.
+export function formatRate(rate: number): string {
+  return formatIDR(Math.trunc(rate / 10000));
+}

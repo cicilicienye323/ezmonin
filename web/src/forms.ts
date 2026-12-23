@@ -22,6 +22,8 @@ export type Route =
   | "topupResult"
   | "recipients"
   | "newRecipient"
+  | "send"
+  | "transfer"
   | "notFound"
   | "office"
   | "officeSignIn"
@@ -32,11 +34,19 @@ export function topupIdOf(path: string): string | null {
   return /^\/topup\/(\d{1,18})\/*$/.exec(path)?.[1] ?? null;
 }
 
+// transferIdOf is the id in /kiriman/<id>, the screen of one transfer.
+export function transferIdOf(path: string): string | null {
+  return /^\/kiriman\/(\d{1,18})\/*$/.exec(path)?.[1] ?? null;
+}
+
 export function routeOf(path: string): Route {
   const p = path.replace(/\/+$/, "") || "/";
   if (p.startsWith("/backoffice/") && p !== "/backoffice/sign-in") return "officeNotFound";
   if (topupIdOf(p)) return "topupResult";
+  if (transferIdOf(p)) return "transfer";
   switch (p) {
+    case "/kirim":
+      return "send";
     case "/penerima":
       return "recipients";
     case "/penerima/baru":
@@ -82,7 +92,7 @@ export function isOffice(route: Route): boolean {
 // signedInArea lists the Pengirim screens that need a session. A failed session check keeps them
 // on screen with their own error, instead of sending to sign-in.
 export function signedInArea(route: Route): boolean {
-  return route === "home" || route === "topup" || route === "topupResult" || route === "recipients" || route === "newRecipient";
+  return ["home", "topup", "topupResult", "recipients", "newRecipient", "send", "transfer"].includes(route);
 }
 
 // maskAccount shows only the last 4 digits of a recipient's number.
