@@ -137,10 +137,13 @@ func main() {
 	}, rates)
 
 	go recordRates(context.Background(), db, rates)
+	stocks := &stockServer{db: db, auth: auth, rates: rates, now: time.Now}
+	go stocks.run(context.Background())
 
 	log.Printf("ezmonin api listening on :%s", port)
 	mux := newMux(db, rates, auth, topups, &transferServer{db: db, auth: auth, rates: rates, now: time.Now})
 	payouts.routes(mux)
 	(&officeServer{db: db, auth: auth, now: time.Now}).routes(mux)
+	stocks.routes(mux)
 	log.Fatal(http.ListenAndServe(":"+port, mux))
 }

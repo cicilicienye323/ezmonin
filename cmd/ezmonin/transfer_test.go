@@ -26,6 +26,7 @@ type sendEnv struct {
 	recipient float64 // Siti's recipient Ibu, AMINAH at BRI
 	xendit    *fakexendit.Server
 	payouts   *payoutServer
+	stocks    *stockServer
 }
 
 var sendStart = time.Date(2027, 1, 4, 10, 0, 0, 0, time.UTC)
@@ -46,6 +47,8 @@ func startSendAPI(t *testing.T) sendEnv {
 	mux := newMux(fakeDB{}, rates, auth, nil, &transferServer{db: db, auth: auth, rates: rates, now: clk.Now})
 	payouts.routes(mux)
 	(&officeServer{db: db, auth: auth, now: clk.Now}).routes(mux)
+	stocks := &stockServer{db: db, auth: auth, rates: rates, now: clk.Now}
+	stocks.routes(mux)
 	api := httptest.NewServer(mux)
 	fake.WebhookURL = api.URL + "/api/xendit/webhook"
 	t.Cleanup(api.Close)
@@ -57,7 +60,7 @@ func startSendAPI(t *testing.T) sendEnv {
 	if r.status != http.StatusCreated {
 		t.Fatalf("recipient: %d %v", r.status, r.body)
 	}
-	return sendEnv{siti: siti, db: db, rates: rates, clk: clk, base: api.URL, recipient: r.body["id"].(float64), xendit: fake, payouts: payouts}
+	return sendEnv{siti: siti, db: db, rates: rates, clk: clk, base: api.URL, recipient: r.body["id"].(float64), xendit: fake, payouts: payouts, stocks: stocks}
 }
 
 func setRate(s *rateStore, partner int64) {
