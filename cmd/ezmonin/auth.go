@@ -61,6 +61,7 @@ func (a *authServer) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/me", a.me)
 	mux.HandleFunc("GET /api/wallet", a.wallet)
 	a.operatorRoutes(mux)
+	a.recipientRoutes(mux)
 }
 
 // accountRef is who a sign-in or session belongs to.
