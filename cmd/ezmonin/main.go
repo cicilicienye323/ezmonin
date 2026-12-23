@@ -145,5 +145,5 @@ func main() {
 	payouts.routes(mux)
 	(&officeServer{db: db, auth: auth, now: time.Now}).routes(mux)
 	stocks.routes(mux)
-	log.Fatal(http.ListenAndServe(":"+port, mux))
+	log.Fatal(newServer(":"+port, mux).ListenAndServe())
 }
