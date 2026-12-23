@@ -3,7 +3,8 @@
 // x-callback-token header. It is for local runs and tests only; it never moves real money.
 //
 // Payouts start ACCEPTED. Tests finish them with Complete. With AutoComplete set (cmd/fakexendit),
-// a payout finishes by itself: FAILED for an account in FailAccounts, else SUCCEEDED.
+// a payout finishes by itself: FAILED for an account in FailAccounts, else SUCCEEDED; an account in
+// ReverseAccounts is then REVERSED after the same wait again.
 package fakexendit
 
 import (
@@ -40,11 +41,12 @@ type Payout struct {
 
 // Server is the fake. Key is the secret key it accepts as the Basic auth user name.
 type Server struct {
-	Key          string
-	WebhookURL   string
-	Token        string // sent as x-callback-token
-	AutoComplete time.Duration
-	FailAccounts map[string]string // account number -> failure_code
+	Key             string
+	WebhookURL      string
+	Token           string // sent as x-callback-token
+	AutoComplete    time.Duration
+	FailAccounts    map[string]string // account number -> failure_code
+	ReverseAccounts map[string]bool   // account numbers whose payout succeeds, then is reversed
 
 	mu       sync.Mutex
 	payouts  map[string]*Payout
@@ -105,10 +107,7 @@ func (s *Server) Webhook(id, token string) (int, error) {
 	p := s.payouts[id]
 	var body []byte
 	if p != nil {
-		event := "payout.succeeded"
-		if p.Status == "FAILED" {
-			event = "payout.failed"
-		}
+		event := "payout." + strings.ToLower(p.Status)
 		body, _ = json.Marshal(map[string]any{"event": event, "created": time.Now().UTC(), "data": p})
 	}
 	s.mu.Unlock()
@@ -201,6 +200,7 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 	s.payouts[p.ID], s.byKey[key] = &p, &p
 	if s.AutoComplete > 0 {
 		id, code := p.ID, s.FailAccounts[p.ChannelProperties.AccountNumber]
+		reverse := s.ReverseAccounts[p.ChannelProperties.AccountNumber]
 		time.AfterFunc(s.AutoComplete, func() {
 			if code != "" {
 				s.Complete(id, "FAILED", code)
@@ -208,6 +208,12 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 				s.Complete(id, "SUCCEEDED", "")
 			}
 			s.Webhook(id, s.Token)
+			if reverse {
+				time.AfterFunc(s.AutoComplete, func() {
+					s.Complete(id, "REVERSED", "")
+					s.Webhook(id, s.Token)
+				})
+			}
 		})
 	}
 	reply(w, http.StatusOK, p)

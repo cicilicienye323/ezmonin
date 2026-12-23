@@ -89,6 +89,7 @@ var directory = map[string]string{
 	BRI + ":002301000123308": "AMINAH",
 	BRI + ":034101000743303": "SRI WAHYUNINGSIH BINTI SLAMET RIYADI",
 	BRI + ":002301000777777": "DEWI LESTARI", // payouts to it fail in cmd/fakexendit
+	BRI + ":002301000888888": "RINA KARTIKA", // payouts to it succeed, then are reversed in cmd/fakexendit
 	DANA + ":081234567890":   "AMINAH",
 	GoPay + ":085711223344":  "BUDI SANTOSO",
 }

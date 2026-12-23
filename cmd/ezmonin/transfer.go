@@ -141,6 +141,7 @@ type transferView struct {
 	CreatedAt   time.Time     `json:"created_at"`
 	SentAt      *time.Time    `json:"sent_at,omitempty"`
 	SettledAt   *time.Time    `json:"settled_at,omitempty"`
+	ReversedAt  *time.Time    `json:"reversed_at,omitempty"`
 	FailureCode string        `json:"failure_code,omitempty"`
 	Notice      string        `json:"notice,omitempty"`
 	Recipient   recipientView `json:"recipient"`
@@ -314,7 +315,7 @@ type storedTransfer struct {
 }
 
 const transferSelect = `SELECT t.id, t.status, coalesce(t.failure_code, ''), q.amount, q.fee, q.total, q.rate, q.idr_amount, q.rate_at,
-	t.created_at, t.sent_at, t.settled_at, coalesce(n.body, ''), t.quote_id,
+	t.created_at, t.sent_at, t.settled_at, t.reversed_at, coalesce(n.body, ''), t.quote_id,
 	r.id, r.label, r.channel, r.account_number, r.holder_name
 	FROM transfers t JOIN quotes q ON q.id = t.quote_id JOIN recipients r ON r.id = t.recipient_id
 	LEFT JOIN recipient_notices n ON n.transfer_id = t.id
@@ -342,7 +343,7 @@ func (s *transferServer) read(ctx context.Context, sql string, args ...any) (sto
 func scanTransfer(row pgx.Row) (storedTransfer, error) {
 	var v storedTransfer
 	err := row.Scan(&v.ID, &v.Status, &v.FailureCode, &v.Amount, &v.Fee, &v.Total, &v.Rate, &v.IDRAmount,
-		&v.RateAt, &v.CreatedAt, &v.SentAt, &v.SettledAt, &v.Notice, &v.quoteID, &v.Recipient.ID, &v.Recipient.Label,
+		&v.RateAt, &v.CreatedAt, &v.SentAt, &v.SettledAt, &v.ReversedAt, &v.Notice, &v.quoteID, &v.Recipient.ID, &v.Recipient.Label,
 		&v.Recipient.Channel, &v.Recipient.Account, &v.Recipient.HolderName)
 	v.Scale = feed.Scale
 	return v, err

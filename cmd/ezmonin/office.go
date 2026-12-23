@@ -246,7 +246,7 @@ func (s *officeServer) volume(w http.ResponseWriter, r *http.Request) {
 	today := s.now().In(malaysia).Format("2006-01-02")
 	rows, err := s.db.Query(r.Context(), `SELECT to_char(d, 'YYYY-MM-DD'),
 		count(t.id) FILTER (WHERE t.status = 'paid'), coalesce(sum(q.amount) FILTER (WHERE t.status = 'paid'), 0),
-		count(t.id) FILTER (WHERE t.status = 'failed'), count(t.id) FILTER (WHERE t.status IN ('held', 'sending', 'sent'))
+		count(t.id) FILTER (WHERE t.status IN ('failed', 'reversed')), count(t.id) FILTER (WHERE t.status IN ('held', 'sending', 'sent'))
 		FROM generate_series($1::date - ($2::int - 1), $1::date, interval '1 day') d
 		LEFT JOIN transfers t ON (t.created_at AT TIME ZONE 'Asia/Kuala_Lumpur')::date = d::date
 		LEFT JOIN quotes q ON q.id = t.quote_id

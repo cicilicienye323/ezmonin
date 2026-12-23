@@ -298,10 +298,12 @@ func (p *payoutServer) create(ctx context.Context, id int64) error {
 	return p.settle(ctx, id, payout)
 }
 
-// check reads a sent payout from Xendit and settles the transfer when the payout is final.
+// check reads a sent or paid payout from Xendit. A sent transfer settles when the payout is final;
+// a paid one is reversed when Xendit reversed its payout afterwards.
 func (p *payoutServer) check(ctx context.Context, id int64) error {
-	var payoutID string
-	err := p.db.QueryRow(ctx, "SELECT xendit_payout_id FROM transfers WHERE id = $1 AND status = 'sent'", id).Scan(&payoutID)
+	var payoutID, status string
+	err := p.db.QueryRow(ctx, "SELECT xendit_payout_id, status FROM transfers WHERE id = $1 AND status IN ('sent', 'paid')", id).
+		Scan(&payoutID, &status)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -312,6 +314,12 @@ func (p *payoutServer) check(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
+	if status == "paid" {
+		if payout.Status == "REVERSED" {
+			return p.reverse(ctx, id)
+		}
+		return nil
+	}
 	return p.settle(ctx, id, payout)
 }
 
@@ -321,13 +329,20 @@ func (p *payoutServer) settle(ctx context.Context, id int64, payout xenditPayout
 	case "SUCCEEDED":
 		return p.pay(ctx, id)
 	// REVERSED here means the payout ended before EZMonin saw it succeed: no Rupiah arrived.
-	// A paid transfer reversed later is not handled yet (backlog), refund does not touch it.
+	// A paid transfer reversed later goes through reverse instead.
 	case "FAILED", "CANCELLED", "REVERSED":
 		code := payout.FailureCode
 		if !failureCode.MatchString(code) {
 			code = payout.Status
 		}
-		return p.refund(ctx, id, code)
+		if err := p.refund(ctx, id, code); err != nil {
+			return err
+		}
+		// Another call may have paid it since this one read it as sent; refund then left it alone,
+		// and paid transfers are never polled again. reverse does nothing unless it is paid.
+		if payout.Status == "REVERSED" {
+			return p.reverse(ctx, id)
+		}
 	}
 	return nil
 }
@@ -420,6 +435,37 @@ func (p *payoutServer) refund(ctx context.Context, id int64, code string) error 
 	})
 }
 
+// reverse undoes a paid transfer whose payout Xendit reversed afterwards: the payout, the hold and
+// the reserve are each put back, so the full total returns to the wallet and the Rupiah to the stock.
+func (p *payoutServer) reverse(ctx context.Context, id int64) error {
+	return pgx.BeginFunc(ctx, p.db, func(tx pgx.Tx) error {
+		var hold, reserve, paid int64
+		err := tx.QueryRow(ctx, `SELECT ledger_transaction_id, reserve_transaction_id, payout_transaction_id FROM transfers
+			WHERE id = $1 AND status = 'paid' FOR UPDATE`, id).Scan(&hold, &reserve, &paid)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil // already reversed
+		}
+		if err != nil {
+			return err
+		}
+		// The payout first: it moves the total back into send_hold_myr, which the hold reversal empties.
+		undone, err := ledger.Reverse(ctx, tx, paid, fmt.Sprintf("payout-back-%d", id))
+		if err != nil {
+			return err
+		}
+		back, err := ledger.Reverse(ctx, tx, hold, fmt.Sprintf("refund-%d", id))
+		if err != nil {
+			return err
+		}
+		if _, err := ledger.Reverse(ctx, tx, reserve, fmt.Sprintf("unreserve-%d", id)); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE transfers SET status = 'reversed', failure_code = 'REVERSED', refund_transaction_id = $2,
+			reversal_transaction_id = $3, reversed_at = now(), updated_at = now() WHERE id = $1`, id, back.TxID, undone.TxID)
+		return err
+	})
+}
+
 // webhook trusts only the token. The body names a payout; its status is read from Xendit.
 func (p *payoutServer) webhook(w http.ResponseWriter, r *http.Request) {
 	token := r.Header.Get("x-callback-token")
@@ -439,7 +485,7 @@ func (p *payoutServer) webhook(w http.ResponseWriter, r *http.Request) {
 		payoutID = in.ID
 	}
 	var id int64
-	err := p.db.QueryRow(r.Context(), "SELECT id FROM transfers WHERE xendit_payout_id = $1 AND status = 'sent'", payoutID).Scan(&id)
+	err := p.db.QueryRow(r.Context(), "SELECT id FROM transfers WHERE xendit_payout_id = $1 AND status IN ('sent', 'paid')", payoutID).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) || p.xendit == nil {
 		w.WriteHeader(http.StatusOK) // unknown or already settled: Xendit can stop sending it
 		return
