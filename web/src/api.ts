@@ -5,6 +5,9 @@ export type Wallet = { currency: "MYR"; scale: 2; balance: number };
 export type OperatorMe = { role: "operator"; name: string; email: string };
 export type TopupStatus = "pending" | "paid" | "failed" | "expired";
 export type Topup = { id: number; amount: number; status: TopupStatus; checkout_url?: string };
+export type Channel = "ID_BRI" | "ID_DANA" | "ID_GOPAY";
+// holder_name is the name the bank has, never what the Pengirim typed.
+export type Recipient = { id: number; label: string; channel: Channel; account: string; holder_name: string };
 
 export type Reply<T> =
   | { ok: true; data: T }
@@ -37,6 +40,9 @@ export const api = {
   // key is one per top-up the Pengirim means to make; sending it again returns the same top-up.
   startTopup: (amount: number, key: string) => call<Topup>("POST", "/api/topups", { amount, key }),
   topup: (id: string) => call<Topup>("GET", `/api/topups/${encodeURIComponent(id)}`),
+  recipients: () => call<{ recipients: Recipient[] }>("GET", "/api/recipients"),
+  saveRecipient: (label: string, channel: Channel, account: string, name: string) =>
+    call<Recipient>("POST", "/api/recipients", { label, channel, account, name }),
   operatorMe: () => call<OperatorMe>("GET", "/api/operator/me"),
   operatorLogin: (email: string, password: string) => call<OperatorMe>("POST", "/api/operator/login", { email, password }),
   operatorLogout: () => call<object>("POST", "/api/operator/logout", {}),

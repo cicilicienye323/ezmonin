@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkSignup, isOffice, onlyDigits, redirectFor, routeOf, topupIdOf } from "../src/forms.ts";
+import { checkSignup, isOffice, maskAccount, onlyDigits, redirectFor, routeOf, topupIdOf } from "../src/forms.ts";
 
 test("a second PIN that differs is refused before sending", () => {
   assert.deepEqual(checkSignup("482915", "482916"), { pin2: "pin_mismatch" });
@@ -64,4 +64,17 @@ test("the result screen reads the top-up id from the path", () => {
   assert.equal(topupIdOf("/topup/42"), "42");
   assert.equal(routeOf("/topup/abc"), "notFound");
   assert.equal(topupIdOf("/topup/abc"), null);
+});
+
+// EZM-8 AC-8: only the last 4 digits show in the recipient list.
+test("a recipient number shows only its last 4 digits", () => {
+  assert.equal(maskAccount("002301000123308"), "•••• 3308");
+  assert.equal(maskAccount("081234567890"), "•••• 7890");
+});
+
+test("recipient screens need a Pengirim session", () => {
+  assert.equal(redirectFor(routeOf("/penerima"), "out"), "/masuk");
+  assert.equal(redirectFor(routeOf("/penerima/baru/"), "out"), "/masuk");
+  assert.equal(redirectFor(routeOf("/penerima/baru"), "in"), null);
+  assert.equal(routeOf("/penerima/lain"), "notFound");
 });

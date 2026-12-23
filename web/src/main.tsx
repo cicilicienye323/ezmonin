@@ -2,9 +2,10 @@ import { StrictMode, useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { api, type Me, type OperatorMe, type Reply } from "./api";
 import { OfficeHomePage, OfficeSignInPage, type OfficeState } from "./backoffice";
-import { isOffice, redirectFor, routeOf, topupIdOf, type Route, type Session } from "./forms";
+import { isOffice, redirectFor, routeOf, signedInArea, topupIdOf, type Route, type Session } from "./forms";
 import { initialLang, LANG_STORAGE_KEY, messages, OFFICE_LANG_STORAGE_KEY, type Lang } from "./i18n";
 import { HomePage, LoginPage, SignupPage, type HomeState } from "./pages";
+import { NewRecipientPage, RecipientsPage } from "./recipients";
 import { TopupPage, TopupResultPage } from "./topup";
 import { LangContext, LangSwitch } from "./ui";
 import "./index.css";
@@ -59,11 +60,11 @@ function useSession<T>(fetchMe: () => Promise<Reply<T>>) {
   return { session, setSession, reload };
 }
 
-// A failed check counts as signed in on the home screen (its error state), and as signed out on the forms.
-function sessionFor<T>(session: SessionState<T>, onHome: boolean): Session {
+// A failed check counts as signed in on the signed-in screens (their error state), and as signed out on the forms.
+function sessionFor<T>(session: SessionState<T>, inArea: boolean): Session {
   if (session.kind === "in") return "in";
   if (session.kind === "out") return "out";
-  return session.kind === "error" && !onHome ? "out" : "unknown";
+  return session.kind === "error" && !inArea ? "out" : "unknown";
 }
 
 type Go = (to: string, replace?: boolean) => void;
@@ -104,9 +105,7 @@ function StatusPage({ lang }: { lang: Lang }) {
 function SenderApp({ route, path, go }: { route: Route; path: string; go: Go }) {
   const langState = useLang(LANG_STORAGE_KEY, "id");
   const { session, setSession, reload } = useSession<Me>(api.me);
-  // Like home, the top-up screens keep a failed session check on screen instead of sending to sign-in.
-  const signedInArea = route === "home" || route === "topup" || route === "topupResult";
-  const target = redirectFor(route, sessionFor(session, signedInArea));
+  const target = redirectFor(route, sessionFor(session, signedInArea(route)));
   useRedirect(target, go);
 
   const signedIn = (me: Me) => {
@@ -127,6 +126,8 @@ function SenderApp({ route, path, go }: { route: Route; path: string; go: Go }) 
   else if (route === "login") page = <LoginPage go={go} onSignedIn={signedIn} />;
   else if (route === "topup") page = <TopupPage go={go} onSignedOut={signedOut} />;
   else if (route === "topupResult" && topupId) page = <TopupResultPage key={topupId} id={topupId} go={go} onSignedOut={signedOut} />;
+  else if (route === "recipients") page = <RecipientsPage go={go} onSignedOut={signedOut} />;
+  else if (route === "newRecipient") page = <NewRecipientPage go={go} onSignedOut={signedOut} />;
   else if (route === "home") {
     const state: HomeState = session.kind === "in" ? { kind: "ready", me: session.me } : session.kind === "error" ? { kind: "error" } : { kind: "loading" };
     page = <HomePage state={state} reload={reload} onSignedOut={signedOut} go={go} />;

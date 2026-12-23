@@ -191,6 +191,7 @@ export function HomePage({ state, reload, onSignedOut, go }: { state: HomeState;
             <PrimaryButton type="button" onClick={state.kind === "error" ? reload : loadWallet}>{t("homeReload")}</PrimaryButton>
           </>
         )}
+        <TextButton onClick={() => go("/penerima")}>{t("recipientsLink")}</TextButton>
         <TextButton onClick={logout} busy={busy}>{t("logoutButton")}</TextButton>
       </div>
     </Screen>

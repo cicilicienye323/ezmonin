@@ -206,3 +206,24 @@ export function TextButton({ children, onClick, busy }: { children: ReactNode; o
     </button>
   );
 }
+
+// Choice is one pick out of a few, as real radio inputs drawn as pills, so keyboards and screen readers just work.
+export function Choice<T extends string>({ label, options, value, onChange }: { label: string; options: { value: T; label: string }[]; value: T; onChange: (v: T) => void }) {
+  const name = useId();
+  return (
+    <fieldset className="flex flex-col gap-1.5">
+      <legend className="mb-1.5 text-[15px] font-medium">{label}</legend>
+      <div className="flex gap-2">
+        {options.map((o) => (
+          <label
+            key={o.value}
+            className="flex h-12 flex-1 cursor-pointer items-center justify-center rounded-full border-2 border-line text-base font-bold has-checked:border-primary has-checked:bg-primary has-checked:text-on-primary has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink"
+          >
+            <input type="radio" name={name} value={o.value} checked={value === o.value} onChange={() => onChange(o.value)} className="sr-only" />
+            {o.label}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
