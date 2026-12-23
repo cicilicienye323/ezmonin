@@ -54,3 +54,19 @@ func New(t *testing.T) *pgxpool.Pool {
 	}
 	return pool
 }
+
+// App opens a pool on owner's schema that signs in as the API role, like the API does.
+func App(t *testing.T, owner *pgxpool.Pool) *pgxpool.Pool {
+	t.Helper()
+	ctx := context.Background()
+	cfg, err := migrations.AppConfig(ctx, owner, owner.Config())
+	if err != nil {
+		t.Fatalf("app role: %v", err)
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}

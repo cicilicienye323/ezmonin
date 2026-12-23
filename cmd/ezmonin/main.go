@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -65,6 +66,28 @@ func loadDotEnv() {
 	}
 }
 
+// openDB migrates as the owner in dsn, then opens the pool that serves requests as the API role,
+// which owns no table.
+func openDB(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
+	ownerCfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return nil, err
+	}
+	owner, err := pgxpool.NewWithConfig(ctx, ownerCfg)
+	if err != nil {
+		return nil, err
+	}
+	defer owner.Close()
+	if err := migrations.Migrate(ctx, owner); err != nil {
+		return nil, fmt.Errorf("migrate: %w", err)
+	}
+	appCfg, err := migrations.AppConfig(ctx, owner, ownerCfg)
+	if err != nil {
+		return nil, fmt.Errorf("api role: %w", err)
+	}
+	return pgxpool.NewWithConfig(ctx, appCfg)
+}
+
 func main() {
 	loadDotEnv()
 	dsn := os.Getenv("DATABASE_URL")
@@ -80,14 +103,11 @@ func main() {
 		mitraURL = "ws://127.0.0.1:8090/feed"
 	}
 
-	db, err := pgxpool.New(context.Background(), dsn)
+	db, err := openDB(context.Background(), dsn)
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer db.Close()
-	if err := migrations.Migrate(context.Background(), db); err != nil {
-		log.Fatalf("migrate: %v", err)
-	}
 	if len(os.Args) > 1 && os.Args[1] == "create-operator" {
 		if err := createOperator(context.Background(), db, account.DefaultIterations, os.Args[2:], os.Stdout); err != nil {
 			db.Close()

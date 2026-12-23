@@ -17,10 +17,11 @@ import (
 	"ezmonin/internal/dbtest"
 )
 
-// testDB is a fresh migrated schema in the local Docker database, see internal/dbtest.
+// testDB is a fresh migrated schema in the local Docker database, see internal/dbtest, reached as
+// the API role like the running API, so a missing privilege fails here.
 func testDB(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	return dbtest.New(t)
+	return dbtest.App(t, dbtest.New(t))
 }
 
 // apiClient talks to a test API with its own cookie jar, like one browser.

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"ezmonin/internal/dbtest"
@@ -416,5 +417,86 @@ func TestReverseGivesTheHoldBack(t *testing.T) {
 	}
 	if b := balance(t, db, wallet); b != 100000 {
 		t.Fatalf("wallet %d, want 100000", b)
+	}
+}
+
+// EZM-19 AC-2: the API role cannot go around the ledger rules.
+func TestAPIRoleCannotGoAroundTheLedger(t *testing.T) {
+	owner := dbtest.New(t)
+	app := dbtest.App(t, owner)
+	wallet := newWallet(t, owner, "+60123456789")
+	topUp(t, owner, wallet, 5000, "topup-1")
+
+	attempts := []string{
+		"UPDATE ledger_accounts SET balance = balance + 100000",
+		"UPDATE ledger_entries SET amount = amount * 2",
+		"DELETE FROM ledger_entries",
+		"TRUNCATE ledger_entries",
+		"ALTER TABLE ledger_entries DISABLE TRIGGER ALL",
+		"SET session_replication_role = replica",
+		"CREATE FUNCTION steal() RETURNS int LANGUAGE sql AS 'SELECT 1'",
+	}
+	for _, sql := range attempts {
+		_, err := app.Exec(ctx, sql)
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.Code != "42501" {
+			t.Errorf("%s: got %v, want SQLSTATE 42501", sql, err)
+		}
+	}
+	if b := balance(t, owner, wallet); b != 5000 {
+		t.Fatalf("wallet %d, want 5000", b)
+	}
+}
+
+// EZM-19 AC-3: posting still moves balances when the API role records it.
+func TestAPIRoleStillPosts(t *testing.T) {
+	owner := dbtest.New(t)
+	app := dbtest.App(t, owner)
+	wallet := newWallet(t, app, "+60123456789")
+	topUp(t, app, wallet, 5000, "topup-1")
+	if b := balance(t, app, wallet); b != 5000 {
+		t.Fatalf("wallet %d, want 5000", b)
+	}
+	if b := balance(t, app, sys(t, app, "cash_stripe_myr")); b != -5000 {
+		t.Fatalf("cash %d, want -5000", b)
+	}
+}
+
+// EZM-19 audit: a temp table named like a ledger table must not fool the balance check, which
+// looks the table up by name at commit.
+func TestAPIRoleCannotFoolTheBalanceCheck(t *testing.T) {
+	owner := dbtest.New(t)
+	app := dbtest.App(t, owner)
+	wallet := newWallet(t, owner, "+60123456789")
+	var schema string
+	if err := owner.QueryRow(ctx, "SELECT current_schema()").Scan(&schema); err != nil {
+		t.Fatal(err)
+	}
+	real := pgx.Identifier{schema}.Sanitize()
+	err := pgx.BeginFunc(ctx, app, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `CREATE TEMP TABLE ledger_entries (transaction_id bigint, currency text, amount bigint)`); err != nil {
+			return err
+		}
+		var txID int64
+		if err := tx.QueryRow(ctx, `INSERT INTO `+real+`.ledger_transactions (idempotency_key, kind, request_hash)
+			VALUES ('free-money', 'topup', decode(repeat('00', 32), 'hex')) RETURNING id`).Scan(&txID); err != nil {
+			return err
+		}
+		// A balanced pair only in the temp table, and one line alone in the real one.
+		if _, err := tx.Exec(ctx, `INSERT INTO ledger_entries VALUES ($1, 'MYR', 100000), ($1, 'MYR', -100000)`, txID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO `+real+`.ledger_entries (transaction_id, account_id, currency, amount) VALUES ($1, $2, 'MYR', 100000)`, txID, wallet)
+		return err
+	})
+	if err == nil {
+		t.Fatal("an unbalanced transaction was committed")
+	}
+	if b := balance(t, owner, wallet); b != 0 {
+		t.Fatalf("wallet %d, want 0", b)
+	}
+	var pgErr *pgconn.PgError
+	if _, err := app.Exec(ctx, "CREATE TEMP TABLE scratch (x int)"); !errors.As(err, &pgErr) || pgErr.Code != "42501" {
+		t.Fatalf("temp table: got %v, want SQLSTATE 42501", err)
 	}
 }
