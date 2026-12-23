@@ -24,7 +24,7 @@ func TestHealth(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			newMux(c.db).ServeHTTP(rec, httptest.NewRequest("GET", "/api/health", nil))
+			newMux(c.db, nil).ServeHTTP(rec, httptest.NewRequest("GET", "/api/health", nil))
 			if rec.Code != c.want {
 				t.Fatalf("got %d, want %d", rec.Code, c.want)
 			}

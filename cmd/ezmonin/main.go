@@ -18,7 +18,7 @@ type pinger interface {
 	Ping(ctx context.Context) error
 }
 
-func newMux(db pinger) *http.ServeMux {
+func newMux(db pinger, rates *rateStore) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
@@ -31,6 +31,7 @@ func newMux(db pinger) *http.ServeMux {
 		w.WriteHeader(code)
 		json.NewEncoder(w).Encode(map[string]string{"status": status})
 	})
+	mux.Handle("GET /api/rate", rates)
 	return mux
 }
 
@@ -61,6 +62,10 @@ func main() {
 	if port == "" {
 		port = "8091"
 	}
+	mitraURL := os.Getenv("MITRA_URL")
+	if mitraURL == "" {
+		mitraURL = "ws://127.0.0.1:8090/feed"
+	}
 
 	db, err := pgxpool.New(context.Background(), dsn)
 	if err != nil {
@@ -68,6 +73,16 @@ func main() {
 	}
 	defer db.Close()
 
+	rates := newRateStore(time.Now)
+	go runFeed(context.Background(), feedConfig{
+		URL:          mitraURL,
+		BackoffBase:  time.Second,
+		BackoffMax:   30 * time.Second,
+		PingInterval: 5 * time.Second,
+		PongTimeout:  5 * time.Second,
+		Log:          log.Default(),
+	}, rates)
+
 	log.Printf("ezmonin api listening on :%s", port)
-	log.Fatal(http.ListenAndServe(":"+port, newMux(db)))
+	log.Fatal(http.ListenAndServe(":"+port, newMux(db, rates)))
 }
