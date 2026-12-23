@@ -45,11 +45,18 @@ func (s *rateStore) setConnected(connected bool) {
 	s.connected = connected
 }
 
+// age is how old the last tick is: since it arrived, or since the partner made it, whichever is
+// longer. A partner that keeps resending an old tick does not make an old rate look new.
+func (s *rateStore) age() time.Duration {
+	now := s.now()
+	return max(now.Sub(s.received), now.Sub(s.last.At))
+}
+
 // fresh returns the last tick when there is one that is not stale.
 func (s *rateStore) fresh() (feed.Tick, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.hasRate || s.now().Sub(s.received) > staleAfter {
+	if !s.hasRate || s.age() > staleAfter {
 		return feed.Tick{}, false
 	}
 	return s.last, true
@@ -57,7 +64,7 @@ func (s *rateStore) fresh() (feed.Tick, bool) {
 
 func (s *rateStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
-	t, received, hasRate := s.last, s.received, s.hasRate
+	t, age, hasRate := s.last, s.age(), s.hasRate
 	state := "reconnecting"
 	if s.connected {
 		state = "connected"
@@ -70,7 +77,6 @@ func (s *rateStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]string{"error": "no_rate", "feed": state})
 		return
 	}
-	age := s.now().Sub(received)
 	json.NewEncoder(w).Encode(map[string]any{
 		"pair":         t.Pair,
 		"scale":        t.Scale,

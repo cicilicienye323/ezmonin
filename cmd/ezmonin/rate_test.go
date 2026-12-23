@@ -324,7 +324,8 @@ func TestRateTurnsStaleAfterTenSeconds(t *testing.T) {
 
 func TestReconnectsAfterPartnerComesBack(t *testing.T) {
 	fr := startFrankfurter(t, okReply("2026-12-22", "4413.93"))
-	partnerClock := runningClock(time.Date(2026, 12, 23, 10, 0, 0, 0, myt))
+	// The partner clock runs with the API clock: a tick older than 10 s is stale (EZM-21).
+	partnerClock := runningClock(time.Now().In(myt))
 	url, stopMitra := startMitra(t, testMitraConfig(fr.URL, partnerClock.Now), "127.0.0.1:0")
 	logs := &logBuffer{}
 	cfg := testFeedConfig(url, logs)
