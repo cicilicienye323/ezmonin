@@ -169,6 +169,7 @@ const id = {
   stepRate: "Kurs {rate} dikunci",
   stepFailed: "Kiriman gagal: {reason}",
   stepRefunded: "{amount} dikembalikan ke dompet",
+  stepReversed: "Dibatalkan bank penerima",
   stepWaiting: "Belum",
   failInvalidDestination: "rekening tujuan tidak valid",
   failReversed: "dikembalikan oleh bank",
@@ -181,6 +182,7 @@ const id = {
   statusSent: "Diproses bank",
   statusPaid: "Diterima",
   statusFailed: "Gagal, dikembalikan",
+  statusReversed: "Dibatalkan bank, dikembalikan",
 
   backOffice: "Back office",
   officeSignInTitle: "Masuk sebagai Operator",
@@ -440,6 +442,7 @@ export const messages: Record<Lang, Record<MessageKey, string>> = {
     stepRate: "Rate {rate} locked",
     stepFailed: "Transfer failed: {reason}",
     stepRefunded: "{amount} back in the wallet",
+    stepReversed: "Reversed by the receiving bank",
     stepWaiting: "Not yet",
     failInvalidDestination: "the destination account is not valid",
     failReversed: "returned by the bank",
@@ -452,6 +455,7 @@ export const messages: Record<Lang, Record<MessageKey, string>> = {
     statusSent: "At the bank",
     statusPaid: "Received",
     statusFailed: "Failed, refunded",
+    statusReversed: "Reversed, refunded",
 
     backOffice: "Back office",
     officeSignInTitle: "Sign in as Operator",

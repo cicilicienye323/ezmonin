@@ -305,7 +305,7 @@ function Timeline({ transfer }: { transfer: Transfer }) {
 
 const pollEvery = 2000;
 const pollFor = 60000;
-const isFinal = (s: TransferStatus) => s === "paid" || s === "failed";
+const isFinal = (s: TransferStatus) => s === "paid" || s === "failed" || s === "reversed";
 
 export function TransferPage({ id, go, onSignedOut }: { id: string; go: Go; onSignedOut: () => void }) {
   const t = useT();
@@ -343,6 +343,7 @@ export function TransferPage({ id, go, onSignedOut }: { id: string; go: Go; onSi
     if (tr.status === "sent") [title, body] = [fill(t("transferSentTitle"), { bank: channelName[tr.recipient.channel] }), t("transferSentBody")];
     if (tr.status === "paid") [title, body] = [fill(t("transferPaidTitle"), { name: tr.recipient.holder_name }), t("transferPaidBody")];
     if (tr.status === "failed") [title, body] = [t("transferFailedTitle"), fill(t("transferFailedBody"), { amount: formatMYR(tr.total) })];
+    if (tr.status === "reversed") [title, body] = [t("stepReversed"), fill(t("transferFailedBody"), { amount: formatMYR(tr.total) })];
   }
 
   return (
@@ -369,7 +370,7 @@ export function TransferPage({ id, go, onSignedOut }: { id: string; go: Go; onSi
               <p className="text-[15px] leading-6 font-medium">{body}</p>
             </div>
             <Timeline transfer={state.transfer} />
-            {state.transfer.notice && (
+            {state.transfer.status === "paid" && state.transfer.notice && (
               <div className="flex flex-col gap-2 rounded-card bg-panel px-4 py-3.5">
                 <span className="text-[15px] font-bold">{t("noticeTitle")}</span>
                 <p className="rounded-xl bg-surface px-3 py-2.5 text-[15px] leading-6 break-words">{state.transfer.notice}</p>

@@ -215,7 +215,7 @@ export function HomePage({ state, reload, onSignedOut, go }: { state: HomeState;
                     className="flex min-h-14 w-full items-center justify-between gap-3 rounded-card border-2 border-line px-4 py-3 text-left focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ink">
                     <span className="flex min-w-0 flex-col">
                       <span className="text-[15px] font-bold break-words">{tr.recipient.holder_name}</span>
-                      <span className={`text-[13px] font-semibold ${tr.status === "failed" ? "text-bad" : tr.status === "paid" ? "text-ok" : "text-muted"}`}>{t(statusKey(tr.status))}</span>
+                      <span className={`text-[13px] font-semibold ${tr.status === "failed" || tr.status === "reversed" ? "text-bad" : tr.status === "paid" ? "text-ok" : "text-muted"}`}>{t(statusKey(tr.status))}</span>
                     </span>
                     <span className="text-[15px] font-bold tabular-nums">{formatMYR(tr.total)}</span>
                   </button>

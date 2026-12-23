@@ -26,11 +26,13 @@ export function statusKey(status: TransferStatus): MessageKey {
   if (status === "sent") return "statusSent";
   if (status === "paid") return "statusPaid";
   if (status === "failed") return "statusFailed";
+  if (status === "reversed") return "statusReversed";
   return "statusHeld";
 }
 
 // transferSteps lists the steps in order. bank is the channel's name, like "BRI".
 // A failed transfer ends with the reason and the refund instead of "sent" and "received".
+// A reversed one was received first, so it keeps those steps and adds the reversal and the refund.
 export function transferSteps(tr: Transfer, bank: string): TimelineStep[] {
   const steps: TimelineStep[] = [
     { key: "transferMadeTitle", values: {}, at: tr.created_at, state: "done" },
@@ -44,10 +46,17 @@ export function transferSteps(tr: Transfer, bank: string): TimelineStep[] {
     );
     return steps;
   }
-  const sent = tr.status === "sent" || tr.status === "paid";
+  const received = tr.status === "paid" || tr.status === "reversed";
+  const sent = tr.status === "sent" || received;
   steps.push(
     { key: "transferSentTitle", values: { bank }, at: tr.sent_at, state: sent ? "done" : "waiting" },
-    { key: "transferPaidTitle", values: { name: tr.recipient.holder_name }, at: tr.settled_at, state: tr.status === "paid" ? "done" : "waiting" },
+    { key: "transferPaidTitle", values: { name: tr.recipient.holder_name }, at: tr.settled_at, state: received ? "done" : "waiting" },
   );
+  if (tr.status === "reversed") {
+    steps.push(
+      { key: "stepReversed", values: {}, at: tr.reversed_at, state: "failed" },
+      { key: "stepRefunded", values: { amount: formatMYR(tr.total) }, at: tr.reversed_at, state: "done" },
+    );
+  }
   return steps;
 }

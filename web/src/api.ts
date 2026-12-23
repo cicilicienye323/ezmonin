@@ -10,7 +10,7 @@ export type Channel = "ID_BRI" | "ID_DANA" | "ID_GOPAY";
 export type Recipient = { id: number; label: string; channel: Channel; account: string; holder_name: string };
 // Rates are at scale 4 (35000000 = Rp3.500 per RM), amounts in sen, idr_amount in whole Rupiah.
 export type Quote = { id: number; amount: number; fee: number; total: number; rate: number; scale: 4; idr_amount: number; rate_at: string; expires_at: string };
-export type TransferStatus = "held" | "sending" | "sent" | "paid" | "failed";
+export type TransferStatus = "held" | "sending" | "sent" | "paid" | "failed" | "reversed";
 // sent_at and settled_at are missing until the step happened; notice only after a payout succeeded.
 export type Transfer = Omit<Quote, "expires_at"> & {
   status: TransferStatus;
@@ -18,6 +18,7 @@ export type Transfer = Omit<Quote, "expires_at"> & {
   created_at: string;
   sent_at?: string;
   settled_at?: string;
+  reversed_at?: string;
   notice?: string;
   recipient: Recipient;
 };

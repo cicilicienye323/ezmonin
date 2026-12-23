@@ -58,3 +58,19 @@ test("short status for the list", () => {
   assert.deepEqual((["held", "sending", "sent", "paid", "failed"] as const).map((s) => messages.id[statusKey(s)]),
     ["Menunggu", "Menunggu", "Diproses bank", "Diterima", "Gagal, dikembalikan"]);
 });
+
+// EZM-20 AC-4
+test("a reversed transfer keeps its received steps, then the reversal and the refund", () => {
+  const reversed: Transfer = {
+    ...base, status: "reversed", failure_code: "REVERSED", sent_at: "2027-01-04T10:00:10Z",
+    settled_at: "2027-01-04T10:00:15Z", reversed_at: "2027-01-05T08:00:00Z",
+  };
+  const steps = transferSteps(reversed, "BRI");
+  assert.deepEqual(steps.map((s) => s.state), ["done", "done", "done", "done", "done", "failed", "done"]);
+  assert.deepEqual(steps.slice(3).map((s) => s.at), [reversed.sent_at, reversed.settled_at, reversed.reversed_at, reversed.reversed_at]);
+  assert.deepEqual(words(reversed, "id").slice(3),
+    ["Dikirim ke BRI", "Diterima AMINAH", "Dibatalkan bank penerima", "RM505.00 dikembalikan ke dompet"]);
+  assert.deepEqual(words(reversed, "en").slice(5), ["Reversed by the receiving bank", "RM505.00 back in the wallet"]);
+  assert.equal(messages.id[statusKey("reversed")], "Dibatalkan bank, dikembalikan");
+  assert.equal(messages.en[statusKey("reversed")], "Reversed, refunded");
+});
