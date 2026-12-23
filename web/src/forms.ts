@@ -13,12 +13,20 @@ export function onlyDigits(value: string): string {
   return value.replace(/\D/g, "").slice(0, 6);
 }
 
-export type Route = "home" | "login" | "signup" | "status" | "notFound" | "office" | "officeSignIn" | "officeNotFound";
+export type Route = "home" | "login" | "signup" | "status" | "topup" | "topupResult" | "notFound" | "office" | "officeSignIn" | "officeNotFound";
+
+// topupIdOf is the id in /topup/<id>, where Stripe sends the browser back after paying.
+export function topupIdOf(path: string): string | null {
+  return /^\/topup\/(\d{1,18})\/*$/.exec(path)?.[1] ?? null;
+}
 
 export function routeOf(path: string): Route {
   const p = path.replace(/\/+$/, "") || "/";
   if (p.startsWith("/backoffice/") && p !== "/backoffice/sign-in") return "officeNotFound";
+  if (topupIdOf(p)) return "topupResult";
   switch (p) {
+    case "/topup":
+      return "topup";
     case "/backoffice":
       return "office";
     case "/backoffice/sign-in":
@@ -45,7 +53,7 @@ export function redirectFor(route: Route, session: Session): string | null {
   if (route === "officeNotFound") return "/backoffice";
   if (route === "office" && session === "out") return "/backoffice/sign-in";
   if (route === "officeSignIn" && session === "in") return "/backoffice";
-  if (route === "home" && session === "out") return "/masuk";
+  if ((route === "home" || route === "topup" || route === "topupResult") && session === "out") return "/masuk";
   if ((route === "login" || route === "signup") && session === "in") return "/";
   return null;
 }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkSignup, isOffice, onlyDigits, redirectFor, routeOf } from "../src/forms.ts";
+import { checkSignup, isOffice, onlyDigits, redirectFor, routeOf, topupIdOf } from "../src/forms.ts";
 
 test("a second PIN that differs is refused before sending", () => {
   assert.deepEqual(checkSignup("482915", "482916"), { pin2: "pin_mismatch" });
@@ -50,4 +50,18 @@ test("back office paths are told apart from sender paths", () => {
   assert.equal(isOffice(routeOf("/backoffice/x")), true);
   assert.equal(isOffice(routeOf("/masuk")), false);
   assert.equal(isOffice(routeOf("/backofficex")), false);
+});
+
+test("top-up screens need a Pengirim session", () => {
+  assert.equal(redirectFor(routeOf("/topup"), "out"), "/masuk");
+  assert.equal(redirectFor(routeOf("/topup/42"), "out"), "/masuk");
+  assert.equal(redirectFor(routeOf("/topup/42"), "in"), null);
+  assert.equal(isOffice(routeOf("/topup")), false);
+});
+
+test("the result screen reads the top-up id from the path", () => {
+  assert.equal(routeOf("/topup/42/"), "topupResult");
+  assert.equal(topupIdOf("/topup/42"), "42");
+  assert.equal(routeOf("/topup/abc"), "notFound");
+  assert.equal(topupIdOf("/topup/abc"), null);
 });

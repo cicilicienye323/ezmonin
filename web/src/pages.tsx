@@ -3,7 +3,7 @@ import { api, type Me } from "./api";
 import { checkSignup, type FieldErrors } from "./forms";
 import { fill, type MessageKey } from "./i18n";
 import { formatMYR } from "./money";
-import { Alert, Field, LangContext, PinField, PrimaryButton, Screen, SecondaryButton, SwitchLink, Topbar, useT } from "./ui";
+import { Alert, Field, LangContext, PinField, PrimaryButton, Screen, SecondaryButton, SwitchLink, TextButton, Topbar, useT } from "./ui";
 
 type Nav = { go: (path: string) => void; onSignedIn: (me: Me) => void };
 
@@ -131,7 +131,7 @@ function amountSize(text: string): string {
 
 type WalletState = { kind: "loading" } | { kind: "error" } | { kind: "ready"; balance: number };
 
-export function HomePage({ state, reload, onSignedOut }: { state: HomeState; reload: () => void; onSignedOut: () => void }) {
+export function HomePage({ state, reload, onSignedOut, go }: { state: HomeState; reload: () => void; onSignedOut: () => void; go: (path: string) => void }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
   const [wallet, setWallet] = useState<WalletState>({ kind: "loading" });
@@ -181,15 +181,18 @@ export function HomePage({ state, reload, onSignedOut }: { state: HomeState; rel
           )}
         </div>
         <div className="mt-8 pb-3">
-          <SecondaryButton onClick={logout} busy={busy}>{t("logoutButton")}</SecondaryButton>
+          <SecondaryButton onClick={() => go("/topup")}>{t("topupTitle")}</SecondaryButton>
         </div>
       </Topbar>
-      {view === "error" && (
-        <div className="flex flex-col gap-4 px-6 pt-6">
-          <Alert title={t("homeErrorTitle")} body={t("homeErrorBody")} />
-          <PrimaryButton type="button" onClick={state.kind === "error" ? reload : loadWallet}>{t("homeReload")}</PrimaryButton>
-        </div>
-      )}
+      <div className="flex flex-col gap-4 px-6 pt-6 pb-10">
+        {view === "error" && (
+          <>
+            <Alert title={t("homeErrorTitle")} body={t("homeErrorBody")} />
+            <PrimaryButton type="button" onClick={state.kind === "error" ? reload : loadWallet}>{t("homeReload")}</PrimaryButton>
+          </>
+        )}
+        <TextButton onClick={logout} busy={busy}>{t("logoutButton")}</TextButton>
+      </div>
     </Screen>
   );
 }

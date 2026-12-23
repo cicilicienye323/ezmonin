@@ -3,6 +3,8 @@
 export type Me = { role: "sender"; name: string; phone: string };
 export type Wallet = { currency: "MYR"; scale: 2; balance: number };
 export type OperatorMe = { role: "operator"; name: string; email: string };
+export type TopupStatus = "pending" | "paid" | "failed" | "expired";
+export type Topup = { id: number; amount: number; status: TopupStatus; checkout_url?: string };
 
 export type Reply<T> =
   | { ok: true; data: T }
@@ -32,6 +34,9 @@ export const api = {
   signup: (name: string, phone: string, pin: string) => call<Me>("POST", "/api/signup", { name, phone, pin }),
   login: (phone: string, pin: string) => call<Me>("POST", "/api/login", { phone, pin }),
   logout: () => call<object>("POST", "/api/logout", {}),
+  // key is one per top-up the Pengirim means to make; sending it again returns the same top-up.
+  startTopup: (amount: number, key: string) => call<Topup>("POST", "/api/topups", { amount, key }),
+  topup: (id: string) => call<Topup>("GET", `/api/topups/${encodeURIComponent(id)}`),
   operatorMe: () => call<OperatorMe>("GET", "/api/operator/me"),
   operatorLogin: (email: string, password: string) => call<OperatorMe>("POST", "/api/operator/login", { email, password }),
   operatorLogout: () => call<object>("POST", "/api/operator/logout", {}),

@@ -2,9 +2,10 @@ import { StrictMode, useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { api, type Me, type OperatorMe, type Reply } from "./api";
 import { OfficeHomePage, OfficeSignInPage, type OfficeState } from "./backoffice";
-import { isOffice, redirectFor, routeOf, type Route, type Session } from "./forms";
+import { isOffice, redirectFor, routeOf, topupIdOf, type Route, type Session } from "./forms";
 import { initialLang, LANG_STORAGE_KEY, messages, OFFICE_LANG_STORAGE_KEY, type Lang } from "./i18n";
 import { HomePage, LoginPage, SignupPage, type HomeState } from "./pages";
+import { TopupPage, TopupResultPage } from "./topup";
 import { LangContext, LangSwitch } from "./ui";
 import "./index.css";
 
@@ -100,16 +101,23 @@ function StatusPage({ lang }: { lang: Lang }) {
   );
 }
 
-function SenderApp({ route, go }: { route: Route; go: Go }) {
+function SenderApp({ route, path, go }: { route: Route; path: string; go: Go }) {
   const langState = useLang(LANG_STORAGE_KEY, "id");
   const { session, setSession, reload } = useSession<Me>(api.me);
-  const target = redirectFor(route, sessionFor(session, route === "home"));
+  // Like home, the top-up screens keep a failed session check on screen instead of sending to sign-in.
+  const signedInArea = route === "home" || route === "topup" || route === "topupResult";
+  const target = redirectFor(route, sessionFor(session, signedInArea));
   useRedirect(target, go);
 
   const signedIn = (me: Me) => {
     setSession({ kind: "in", me });
     go("/", true);
   };
+  const signedOut = useCallback(() => {
+    setSession({ kind: "out" });
+    go("/masuk", true);
+  }, [setSession, go]);
+  const topupId = topupIdOf(path);
 
   let page = null;
   if (route === "status") page = <StatusPage lang={langState.lang} />;
@@ -117,18 +125,11 @@ function SenderApp({ route, go }: { route: Route; go: Go }) {
   else if (target || (route !== "home" && session.kind === "unknown")) page = null;
   else if (route === "signup") page = <SignupPage go={go} onSignedIn={signedIn} />;
   else if (route === "login") page = <LoginPage go={go} onSignedIn={signedIn} />;
+  else if (route === "topup") page = <TopupPage go={go} onSignedOut={signedOut} />;
+  else if (route === "topupResult" && topupId) page = <TopupResultPage key={topupId} id={topupId} go={go} onSignedOut={signedOut} />;
   else if (route === "home") {
     const state: HomeState = session.kind === "in" ? { kind: "ready", me: session.me } : session.kind === "error" ? { kind: "error" } : { kind: "loading" };
-    page = (
-      <HomePage
-        state={state}
-        reload={reload}
-        onSignedOut={() => {
-          setSession({ kind: "out" });
-          go("/masuk", true);
-        }}
-      />
-    );
+    page = <HomePage state={state} reload={reload} onSignedOut={signedOut} go={go} />;
   }
   return <LangContext.Provider value={langState}>{page}</LangContext.Provider>;
 }
@@ -183,7 +184,7 @@ function App() {
   }, []);
 
   const route = routeOf(path);
-  return isOffice(route) ? <OfficeApp route={route} go={go} /> : <SenderApp route={route} go={go} />;
+  return isOffice(route) ? <OfficeApp route={route} go={go} /> : <SenderApp route={route} path={path} go={go} />;
 }
 
 createRoot(document.getElementById("root")!).render(

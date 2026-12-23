@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { formatMYR } from "../src/money.ts";
+import { formatMYR, parseMYR, topupAmount } from "../src/money.ts";
 
 // Expected text worked out by hand in the EZM-5 spec, Tampilan table.
 test("sen become RM with two decimals and comma thousands", () => {
@@ -16,4 +16,29 @@ test("a negative amount keeps its sign in front", () => {
 
 test("amounts past what a float holds exactly are still exact", () => {
   assert.equal(formatMYR(900719925474099), "RM9,007,199,254,740.99");
+});
+
+// EZM-6 spec, Contoh table: the typed text and the sen worked out by hand.
+test("typed ringgit become exact sen", () => {
+  assert.equal(parseMYR("50"), 5000);
+  assert.equal(parseMYR("50.5"), 5050);
+  assert.equal(parseMYR("1,000.00"), 100000);
+  assert.equal(parseMYR(" 10 "), 1000);
+  assert.equal(parseMYR("5000"), 500000);
+  assert.equal(parseMYR("0.07"), 7);
+  assert.equal(parseMYR("4,999.99"), 499999);
+});
+
+test("text that is not an amount gives no sen", () => {
+  for (const text of ["50.555", "abc", "-50", "", "1,00", "50.", ".5", "1e3", "RM50", "5 000"]) {
+    assert.equal(parseMYR(text), null, text);
+  }
+});
+
+test("a top-up is RM10 to RM5,000", () => {
+  assert.equal(topupAmount("10"), 1000);
+  assert.equal(topupAmount("5000"), 500000);
+  assert.equal(topupAmount("9.99"), null);
+  assert.equal(topupAmount("5000.01"), null);
+  assert.equal(topupAmount("50.555"), null);
 });

@@ -79,10 +79,11 @@ type FieldProps = {
   type?: "text" | "tel" | "email" | "password";
   autoComplete?: string;
   invalid?: boolean;
+  inputMode?: "decimal";
 };
 
 // invalid marks the box red without replacing the help text, like a wrong password.
-export function Field({ label, value, onChange, error, help, placeholder, prefix, type = "text", autoComplete, invalid }: FieldProps) {
+export function Field({ label, value, onChange, error, help, placeholder, prefix, type = "text", autoComplete, invalid, inputMode }: FieldProps) {
   const id = useId();
   const box = error || invalid ? "border-bad" : "border-line focus-within:border-ink";
   return (
@@ -93,7 +94,7 @@ export function Field({ label, value, onChange, error, help, placeholder, prefix
         <input
           id={id}
           type={type}
-          inputMode={type === "tel" ? "tel" : undefined}
+          inputMode={inputMode ?? (type === "tel" ? "tel" : undefined)}
           autoComplete={autoComplete}
           value={value}
           placeholder={placeholder}
@@ -189,5 +190,19 @@ export function SwitchLink({ question, label, href, go }: { question: string; la
         {label}
       </a>
     </p>
+  );
+}
+
+// TextButton is a quiet action under the main ones, like signing out or going back.
+export function TextButton({ children, onClick, busy }: { children: ReactNode; onClick: () => void; busy?: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={busy}
+      className={`mx-auto min-h-11 cursor-pointer px-4 text-[15px] font-bold text-ink underline underline-offset-2 disabled:cursor-wait disabled:text-muted ${focusRing}`}
+    >
+      {children}
+    </button>
   );
 }
