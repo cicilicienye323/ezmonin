@@ -22,7 +22,7 @@ type pinger interface {
 	Ping(ctx context.Context) error
 }
 
-func newMux(db pinger, rates *rateStore, auth *authServer, topups *topupServer) *http.ServeMux {
+func newMux(db pinger, rates *rateStore, auth *authServer, topups *topupServer, transfers *transferServer) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
@@ -38,6 +38,9 @@ func newMux(db pinger, rates *rateStore, auth *authServer, topups *topupServer) 
 	mux.Handle("GET /api/rate", rates)
 	if auth != nil {
 		auth.routes(mux)
+	}
+	if transfers != nil {
+		transfers.routes(mux)
 	}
 	if topups != nil {
 		topups.routes(mux)
@@ -123,5 +126,5 @@ func main() {
 	}, rates)
 
 	log.Printf("ezmonin api listening on :%s", port)
-	log.Fatal(http.ListenAndServe(":"+port, newMux(db, rates, auth, topups)))
+	log.Fatal(http.ListenAndServe(":"+port, newMux(db, rates, auth, topups, &transferServer{db: db, auth: auth, rates: rates, now: time.Now})))
 }

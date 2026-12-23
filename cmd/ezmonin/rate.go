@@ -45,6 +45,16 @@ func (s *rateStore) setConnected(connected bool) {
 	s.connected = connected
 }
 
+// fresh returns the last tick when there is one that is not stale.
+func (s *rateStore) fresh() (feed.Tick, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.hasRate || s.now().Sub(s.received) > staleAfter {
+		return feed.Tick{}, false
+	}
+	return s.last, true
+}
+
 func (s *rateStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	t, received, hasRate := s.last, s.received, s.hasRate
@@ -163,12 +173,16 @@ func keepAlive(ctx context.Context, c *websocket.Conn, cfg feedConfig) {
 	}
 }
 
+// maxRate is Rp100.000 per RM at scale 4, more than 20 times the real rate. It keeps
+// sen x rate in a quote far inside int64, even if the partner feed sends nonsense.
+const maxRate = 1_000_000_000
+
 // checkTick refuses a tick that is not a usable MYR/IDR rate.
 func checkTick(t feed.Tick) error {
 	switch {
 	case t.Pair != feed.Pair || t.Scale != feed.Scale:
 		return errors.New("wrong pair or scale")
-	case t.MarketRate <= 0 || t.PartnerRate <= 0 || t.PartnerRate > t.MarketRate:
+	case t.MarketRate <= 0 || t.PartnerRate <= 0 || t.PartnerRate > t.MarketRate || t.MarketRate > maxRate:
 		return errors.New("rate out of range")
 	case t.At.IsZero():
 		return errors.New("missing tick time")

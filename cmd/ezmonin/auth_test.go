@@ -40,7 +40,7 @@ func startAuthAPI(t *testing.T, now func() time.Time) (*apiClient, *pgxpool.Pool
 	t.Helper()
 	db := testDB(t)
 	auth := &authServer{db: db, now: now, iterations: 1000}
-	srv := httptest.NewServer(newMux(fakeDB{}, nil, auth, nil))
+	srv := httptest.NewServer(newMux(fakeDB{}, nil, auth, nil, nil))
 	t.Cleanup(srv.Close)
 	return newClient(t, srv.URL), db
 }

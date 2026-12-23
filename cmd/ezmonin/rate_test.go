@@ -181,7 +181,7 @@ func startAPI(t *testing.T, cfg feedConfig, now func() time.Time) http.Handler {
 		cancel()
 		<-done
 	})
-	return newMux(fakeDB{}, store, nil, nil)
+	return newMux(fakeDB{}, store, nil, nil, nil)
 }
 
 type rateBody struct {
@@ -525,6 +525,7 @@ func TestInvalidTickIsIgnored(t *testing.T) {
 		"wrong scale":          func(t *feed.Tick) { t.Scale = 2 },
 		"zero market rate":     func(t *feed.Tick) { t.MarketRate = 0 },
 		"partner above market": func(t *feed.Tick) { t.PartnerRate = t.MarketRate + 1 },
+		"rate above Rp100.000": func(t *feed.Tick) { t.MarketRate, t.PartnerRate = maxRate+2, maxRate+1 },
 		"base date not a date": func(t *feed.Tick) { t.BaseDate = "not-a-date" },
 		"missing tick time":    func(t *feed.Tick) { t.At = time.Time{} },
 	}

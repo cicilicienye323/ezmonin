@@ -41,7 +41,7 @@ func startTopupAPI(t *testing.T) topupEnv {
 		webhookSecret: testWebhookSecret,
 		publicURL:     "http://127.0.0.1:5181",
 	}
-	api := httptest.NewServer(newMux(fakeDB{}, nil, auth, topups))
+	api := httptest.NewServer(newMux(fakeDB{}, nil, auth, topups, nil))
 	t.Cleanup(api.Close)
 	fake.WebhookURL = api.URL + "/api/stripe/webhook"
 
@@ -329,7 +329,7 @@ func TestTopupsOnlyForTheirOwner(t *testing.T) {
 func TestTopupWithoutStripeKeys(t *testing.T) {
 	db := testDB(t)
 	auth := &authServer{db: db, now: time.Now, iterations: 1000}
-	api := httptest.NewServer(newMux(fakeDB{}, nil, auth, &topupServer{db: db, auth: auth, now: time.Now}))
+	api := httptest.NewServer(newMux(fakeDB{}, nil, auth, &topupServer{db: db, auth: auth, now: time.Now}, nil))
 	t.Cleanup(api.Close)
 	c := newClient(t, api.URL)
 	c.do("POST", "/api/signup", signup("Siti Rahayu", "12-345 6789", "482915"))
