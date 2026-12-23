@@ -1,0 +1,35 @@
+// Command mitra is the fake FX partner. It streams the MYR to IDR rate
+// over WebSocket at ws://127.0.0.1:8090/feed.
+package main
+
+import (
+	"context"
+	"log"
+	"math/rand/v2"
+	"net/http"
+	"time"
+
+	"ezmonin/internal/mitra"
+)
+
+const addr = "127.0.0.1:8090" // local only: the API on the same machine is the only client
+
+func main() {
+	srv := mitra.NewServer(mitra.Config{
+		FrankfurterURL:  "https://api.frankfurter.dev",
+		Now:             time.Now,
+		Rand:            rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64())),
+		TickInterval:    time.Second,
+		RefreshInterval: 24 * time.Hour,
+		RetryBase:       time.Minute,
+		RetryMax:        30 * time.Minute,
+		MaxBaseAgeDays:  5,
+		Log:             log.Default(),
+	})
+	go srv.Run(context.Background())
+
+	mux := http.NewServeMux()
+	mux.Handle("GET /feed", srv)
+	log.Printf("mitra feed listening on ws://%s/feed", addr)
+	log.Fatal(http.ListenAndServe(addr, mux))
+}
