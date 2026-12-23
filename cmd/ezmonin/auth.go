@@ -11,6 +11,7 @@ import (
 	"log"
 	"mime"
 	"net/http"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -37,11 +38,12 @@ type accountKind struct {
 	owner    string // column in sessions pointing at the account
 	cookie   string
 	idle     time.Duration
+	limit    ipLimit // attempts to sign in per client address
 }
 
 var senderKind = accountKind{
 	accounts: "senders", key: "phone", secret: "pin_hash",
-	sessions: "sessions", owner: "sender_id", cookie: sessionCookie, idle: senderIdle,
+	sessions: "sessions", owner: "sender_id", cookie: sessionCookie, idle: senderIdle, limit: loginLimit,
 }
 
 // authServer signs Pengirim and Operators in, and keeps their sessions.
@@ -49,6 +51,9 @@ type authServer struct {
 	db         *pgxpool.Pool
 	now        func() time.Time
 	iterations int // PBKDF2 cost; tests lower it
+
+	limits  ipLimiter
+	proxies []netip.Prefix // TRUSTED_PROXIES; loopback is always trusted
 
 	dummyOnce sync.Once
 	dummy     string
@@ -220,6 +225,10 @@ func lockedReply(w http.ResponseWriter, until time.Time) {
 // signIn checks the secret and opens a session. It answers every failure itself; on success it
 // sets the cookie and the caller writes the body.
 func (a *authServer) signIn(w http.ResponseWriter, r *http.Request, k accountKind, key, secret string) (accountRef, bool) {
+	// Counted before the secret is hashed, so one address cannot spray PINs or load the CPU.
+	if !a.allow(w, r, k.limit) {
+		return accountRef{}, false
+	}
 	var token string
 	who, result, until, err := a.checkSecret(r.Context(), k, key, secret, func(tx pgx.Tx, id int64) error {
 		var err error
@@ -265,6 +274,9 @@ func (a *authServer) signup(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(fields) > 0 {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_input", "fields": fields})
+		return
+	}
+	if !a.allow(w, r, signupLimit) {
 		return
 	}
 	hash, err := account.Hash(in.PIN, a.iterations)

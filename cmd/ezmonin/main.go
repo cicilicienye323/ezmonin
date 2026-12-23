@@ -95,7 +95,12 @@ func main() {
 		}
 		return
 	}
-	auth := &authServer{db: db, now: time.Now, iterations: account.DefaultIterations}
+	proxies, err := parseProxies(os.Getenv("TRUSTED_PROXIES"))
+	if err != nil {
+		db.Close()
+		log.Fatal(err)
+	}
+	auth := &authServer{db: db, now: time.Now, iterations: account.DefaultIterations, proxies: proxies}
 	// EZMonin only ever moves test money.
 	if err := stripeSettingsError(os.Getenv("STRIPE_SECRET_KEY"), os.Getenv("STRIPE_WEBHOOK_SECRET"), os.Getenv("STRIPE_API_BASE")); err != nil {
 		db.Close()

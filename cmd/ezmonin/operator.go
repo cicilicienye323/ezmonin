@@ -25,6 +25,7 @@ const (
 var operatorKind = accountKind{
 	accounts: "operators", key: "email", secret: "password_hash",
 	sessions: "operator_sessions", owner: "operator_id", cookie: operatorCookie, idle: operatorIdle,
+	limit: operatorLoginLimit,
 }
 
 type operatorView struct {

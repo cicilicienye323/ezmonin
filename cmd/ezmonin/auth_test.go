@@ -27,6 +27,7 @@ func testDB(t *testing.T) *pgxpool.Pool {
 type apiClient struct {
 	t    *testing.T
 	base string
+	ip   string // client address our proxy reports, see apiClient.from
 	http *http.Client
 }
 
@@ -57,6 +58,9 @@ func (c *apiClient) do(method, path string, body any) apiReply {
 		json.NewEncoder(&buf).Encode(body)
 	}
 	req, _ := http.NewRequest(method, c.base+path, &buf)
+	if c.ip != "" {
+		req.Header.Set("X-Forwarded-For", c.ip)
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
