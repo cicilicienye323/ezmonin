@@ -22,7 +22,7 @@ type pinger interface {
 	Ping(ctx context.Context) error
 }
 
-func newMux(db pinger, rates *rateStore, auth *authServer) *http.ServeMux {
+func newMux(db pinger, rates *rateStore, auth *authServer, topups *topupServer) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
@@ -38,6 +38,9 @@ func newMux(db pinger, rates *rateStore, auth *authServer) *http.ServeMux {
 	mux.Handle("GET /api/rate", rates)
 	if auth != nil {
 		auth.routes(mux)
+	}
+	if topups != nil {
+		topups.routes(mux)
 	}
 	return mux
 }
@@ -90,6 +93,24 @@ func main() {
 		return
 	}
 	auth := &authServer{db: db, now: time.Now, iterations: account.DefaultIterations}
+	// EZMonin only ever moves test money.
+	if err := stripeSettingsError(os.Getenv("STRIPE_SECRET_KEY"), os.Getenv("STRIPE_WEBHOOK_SECRET"), os.Getenv("STRIPE_API_BASE")); err != nil {
+		db.Close()
+		log.Fatal(err)
+	}
+	publicURL := strings.TrimSuffix(os.Getenv("PUBLIC_URL"), "/")
+	if publicURL == "" {
+		publicURL = "http://127.0.0.1:5181"
+	}
+	topups := &topupServer{
+		db: db, auth: auth, now: time.Now,
+		stripe:        newStripeClient(os.Getenv("STRIPE_SECRET_KEY"), os.Getenv("STRIPE_API_BASE"), 2),
+		webhookSecret: os.Getenv("STRIPE_WEBHOOK_SECRET"),
+		publicURL:     publicURL,
+	}
+	if topups.stripe == nil || topups.webhookSecret == "" {
+		log.Print("STRIPE_SECRET_KEY or STRIPE_WEBHOOK_SECRET is not set, top-up is off")
+	}
 
 	rates := newRateStore(time.Now)
 	go runFeed(context.Background(), feedConfig{
@@ -102,5 +123,5 @@ func main() {
 	}, rates)
 
 	log.Printf("ezmonin api listening on :%s", port)
-	log.Fatal(http.ListenAndServe(":"+port, newMux(db, rates, auth)))
+	log.Fatal(http.ListenAndServe(":"+port, newMux(db, rates, auth, topups)))
 }

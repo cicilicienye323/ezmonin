@@ -181,7 +181,7 @@ func startAPI(t *testing.T, cfg feedConfig, now func() time.Time) http.Handler {
 		cancel()
 		<-done
 	})
-	return newMux(fakeDB{}, store, nil)
+	return newMux(fakeDB{}, store, nil, nil)
 }
 
 type rateBody struct {
