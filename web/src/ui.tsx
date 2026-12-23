@@ -1,0 +1,190 @@
+import { createContext, useContext, useId, useState, type ReactNode } from "react";
+import { LANGS, messages, type Lang, type MessageKey } from "./i18n";
+import { onlyDigits } from "./forms";
+
+type LangState = { lang: Lang; setLang: (l: Lang) => void };
+export const LangContext = createContext<LangState>({ lang: "id", setLang: () => {} });
+
+export function useT() {
+  const { lang } = useContext(LangContext);
+  return (key: MessageKey) => messages[lang][key];
+}
+
+const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink";
+
+export function LangSwitch() {
+  const { lang, setLang } = useContext(LangContext);
+  const t = useT();
+  return (
+    <div role="group" aria-label={t("chooseLanguage")} className="inline-flex rounded-full bg-ink/8 p-0.5">
+      {LANGS.map((l) => (
+        <button
+          key={l}
+          type="button"
+          aria-pressed={lang === l}
+          onClick={() => setLang(l)}
+          className={`h-10 w-11 cursor-pointer rounded-full text-sm font-semibold text-on-brand aria-pressed:bg-on-brand aria-pressed:font-bold aria-pressed:text-brand ${focusRing}`}
+        >
+          {l.toUpperCase()}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// Brand block on top of Pengirim screens: logo and language only, the screen title sits below on white.
+export function Topbar({ children }: { children?: ReactNode }) {
+  return (
+    <header className="rounded-b-block bg-brand px-6 pt-5 pb-5 text-on-brand">
+      <div className="flex h-11 items-center justify-between">
+        <span className="text-logo font-extrabold">EZMonin</span>
+        <LangSwitch />
+      </div>
+      {children}
+    </header>
+  );
+}
+
+export function Screen({ children }: { children: ReactNode }) {
+  return <div className="mx-auto min-h-screen max-w-[390px] bg-surface text-ink">{children}</div>;
+}
+
+export function Alert({ title, body }: { title: string; body: string }) {
+  return (
+    <div role="alert" className="flex flex-col gap-1 rounded-card bg-bad-bg px-4 py-3.5 text-bad">
+      <strong className="text-[15px] font-bold">{title}</strong>
+      <span className="text-sm leading-5 font-medium tracking-[0.01em]">{body}</span>
+    </div>
+  );
+}
+
+const helpClass = "text-sm leading-5 tracking-[0.01em]";
+
+function Help({ id, error, help, numeric }: { id: string; error?: string; help?: string; numeric?: boolean }) {
+  // Tabular digits keep "111111" readable; plain text keeps them proportional, see design-system.md.
+  const digits = numeric ? " tabular-nums" : "";
+  if (error) return <span id={id} className={`${helpClass}${digits} font-medium text-bad`}>{error}</span>;
+  if (help) return <span id={id} className={`${helpClass}${digits} text-muted`}>{help}</span>;
+  return null;
+}
+
+type FieldProps = {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  error?: string;
+  help?: string;
+  placeholder?: string;
+  prefix?: string;
+  type?: "text" | "tel";
+  autoComplete?: string;
+};
+
+export function Field({ label, value, onChange, error, help, placeholder, prefix, type = "text", autoComplete }: FieldProps) {
+  const id = useId();
+  const box = error ? "border-bad" : "border-line focus-within:border-ink";
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-[15px] font-medium">{label}</label>
+      <div className={`flex min-h-14 items-center gap-2.5 rounded-card border-2 bg-surface px-4 py-3.5 ${box}`}>
+        {prefix && <span className="border-r border-line pr-2.5 text-[17px] font-semibold text-muted">{prefix}</span>}
+        <input
+          id={id}
+          type={type}
+          inputMode={type === "tel" ? "tel" : undefined}
+          autoComplete={autoComplete}
+          value={value}
+          placeholder={placeholder}
+          onChange={(e) => onChange(e.target.value)}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error || help ? `${id}-help` : undefined}
+          className="min-w-0 flex-1 bg-transparent text-[17px] font-semibold outline-none placeholder:font-normal placeholder:text-muted"
+        />
+      </div>
+      <Help id={`${id}-help`} error={error} help={help} />
+    </div>
+  );
+}
+
+// PinField is one real password input laid over six drawn boxes, so keyboards, paste and screen readers just work.
+export function PinField({ label, value, onChange, error, help, autoComplete, invalid, digitsInHelp }: Omit<FieldProps, "placeholder" | "prefix" | "type"> & { invalid?: boolean; digitsInHelp?: boolean }) {
+  const id = useId();
+  const [focused, setFocused] = useState(false);
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-[15px] font-medium">{label}</label>
+      <div className="relative flex gap-2">
+        {Array.from({ length: 6 }, (_, i) => {
+          const next = focused && i === Math.min(value.length, 5);
+          const border = error || invalid ? "border-bad" : next ? "border-ink" : "border-line";
+          return (
+            <span key={i} aria-hidden="true" className={`flex h-14 w-12 items-center justify-center rounded-[14px] border-2 bg-surface text-xl font-bold ${border}`}>
+              {i < value.length ? "●" : ""}
+            </span>
+          );
+        })}
+        <input
+          id={id}
+          type="password"
+          inputMode="numeric"
+          autoComplete={autoComplete}
+          maxLength={6}
+          value={value}
+          onChange={(e) => onChange(onlyDigits(e.target.value))}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          aria-invalid={error || invalid ? true : undefined}
+          aria-describedby={error || help ? `${id}-help` : undefined}
+          className="absolute inset-0 cursor-text opacity-0"
+        />
+      </div>
+      <Help id={`${id}-help`} error={error} help={help} numeric={digitsInHelp} />
+    </div>
+  );
+}
+
+export function PrimaryButton({ children, busy, type = "submit", onClick }: { children: ReactNode; busy?: boolean; type?: "submit" | "button"; onClick?: () => void }) {
+  return (
+    <button
+      type={type}
+      onClick={onClick}
+      disabled={busy}
+      aria-busy={busy || undefined}
+      className={`h-14 w-full cursor-pointer rounded-full bg-primary px-6 text-base font-bold text-on-primary disabled:cursor-wait disabled:bg-muted ${focusRing}`}
+    >
+      {children}
+    </button>
+  );
+}
+
+export function SecondaryButton({ children, onClick, busy }: { children: ReactNode; onClick: () => void; busy?: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={busy}
+      className={`h-14 w-full cursor-pointer rounded-full border-[1.5px] border-on-brand px-6 text-base font-bold text-on-brand disabled:cursor-wait ${focusRing}`}
+    >
+      {children}
+    </button>
+  );
+}
+
+export function SwitchLink({ question, label, href, go }: { question: string; label: string; href: string; go: (path: string) => void }) {
+  return (
+    <p className="text-center text-[15px] font-medium text-muted">
+      {question}{" "}
+      <a
+        href={href}
+        onClick={(e) => {
+          e.preventDefault();
+          go(href);
+        }}
+        className={`font-bold text-ink underline underline-offset-2 ${focusRing}`}
+      >
+        {/* The link names the action, read alone it is still clear. */}
+        {label}
+      </a>
+    </p>
+  );
+}

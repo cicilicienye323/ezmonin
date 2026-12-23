@@ -29,6 +29,8 @@
   --color-ok: #15803d;
   --color-bad: #b91c1c;
   --color-warn: #1d4ed8;
+  --color-bad-bg: #fdecec;
+  --color-line: #8a877c;
 
   --radius-card: 16px;
   --radius-block: 32px;
