@@ -119,18 +119,23 @@ func (a *authServer) login(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// signIn checks the secret, counts wrong attempts with tiered locks, and opens a session.
-// It answers every failure itself; on success it sets the cookie and the caller writes the body.
-// An empty key means input that can never match, which is answered like a wrong secret.
-func (a *authServer) signIn(w http.ResponseWriter, r *http.Request, k accountKind, key, secret string) (accountRef, bool) {
-	wrong := func() { writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "wrong_credentials"}) }
-	lockedAnswer := func(until time.Time) {
-		writeJSON(w, http.StatusLocked, map[string]string{"error": "locked", "locked_until": until.Format(time.RFC3339)})
-	}
+// attempt is the outcome of checking a secret.
+type attempt int
+
+const (
+	attemptOK attempt = iota
+	attemptWrong
+	attemptLocked
+)
+
+// checkSecret checks the secret of the account with this key, and counts wrong attempts with tiered
+// locks. Sign-in and the PIN at send share the count, so a PIN cannot be guessed on another screen.
+// On success onOK runs inside the transaction that holds the account row. An empty key means input
+// that can never match, which is answered like a wrong secret.
+func (a *authServer) checkSecret(ctx context.Context, k accountKind, key, secret string, onOK func(tx pgx.Tx, id int64) error) (accountRef, attempt, time.Time, error) {
 	if key == "" {
 		account.Verify(a.dummyHash(), secret)
-		wrong()
-		return accountRef{}, false
+		return accountRef{}, attemptWrong, time.Time{}, nil
 	}
 
 	// Step 1, no lock held: find the account and check the secret. PBKDF2 is slow, so it never runs
@@ -139,87 +144,98 @@ func (a *authServer) signIn(w http.ResponseWriter, r *http.Request, k accountKin
 	var hash string
 	var lockedUntil *time.Time
 	q := fmt.Sprintf("SELECT id, %s, locked_until FROM %s WHERE %s = $1", k.secret, k.accounts, k.key)
-	err := a.db.QueryRow(r.Context(), q, key).Scan(&who.id, &hash, &lockedUntil)
+	err := a.db.QueryRow(ctx, q, key).Scan(&who.id, &hash, &lockedUntil)
 	if errors.Is(err, pgx.ErrNoRows) {
 		account.Verify(a.dummyHash(), secret)
-		wrong()
-		return accountRef{}, false
+		return accountRef{}, attemptWrong, time.Time{}, nil
 	}
 	if err != nil {
-		serverError(w, "login", err)
-		return accountRef{}, false
+		return accountRef{}, 0, time.Time{}, err
 	}
 	if lockedUntil != nil && a.now().Before(*lockedUntil) {
-		lockedAnswer(*lockedUntil)
-		return accountRef{}, false
+		return accountRef{}, attemptLocked, *lockedUntil, nil
 	}
 	ok, err := account.Verify(hash, secret)
 	if err != nil {
-		serverError(w, "verify secret", err)
-		return accountRef{}, false
+		return accountRef{}, 0, time.Time{}, fmt.Errorf("verify secret: %w", err)
 	}
 
-	type outcome int
-	const (
-		signedIn outcome = iota
-		badSecret
-		locked
-	)
 	var (
-		result outcome
+		result attempt
 		until  time.Time
-		token  string
 	)
 	// Step 2: count the attempt under the row lock, so concurrent wrong attempts count one by one.
-	err = pgx.BeginFunc(r.Context(), a.db, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, a.db, func(tx pgx.Tx) error {
 		var failed, level int
 		q := fmt.Sprintf(`SELECT name, %s, failed_attempts, lock_level, locked_until FROM %s WHERE id = $1 FOR UPDATE`,
 			k.key, k.accounts)
-		if err := tx.QueryRow(r.Context(), q, who.id).Scan(&who.name, &who.key, &failed, &level, &lockedUntil); err != nil {
+		if err := tx.QueryRow(ctx, q, who.id).Scan(&who.name, &who.key, &failed, &level, &lockedUntil); err != nil {
 			return err
 		}
 		now := a.now()
 		if lockedUntil != nil {
 			// Another attempt may have locked the account since step 1.
 			if now.Before(*lockedUntil) {
-				result, until = locked, *lockedUntil
+				result, until = attemptLocked, *lockedUntil
 				return nil
 			}
 			// The lock is over: a fresh count, but the tier stays.
 			failed, lockedUntil = 0, nil
 		}
 		if ok {
-			result = signedIn
+			result = attemptOK
 			q := fmt.Sprintf("UPDATE %s SET failed_attempts = 0, lock_level = 0, locked_until = NULL WHERE id = $1", k.accounts)
-			if _, err := tx.Exec(r.Context(), q, who.id); err != nil {
+			if _, err := tx.Exec(ctx, q, who.id); err != nil {
 				return err
 			}
-			var err error
-			token, err = a.newSession(r.Context(), tx, k, who.id)
-			return err
+			if onOK == nil {
+				return nil
+			}
+			return onOK(tx, who.id)
 		}
 		failed++
-		result = badSecret
+		result = attemptWrong
 		if failed >= maxFailedAttempts {
 			until = now.Add(lockFor(level))
-			lockedUntil, failed, level, result = &until, 0, level+1, locked
+			lockedUntil, failed, level, result = &until, 0, level+1, attemptLocked
 		}
 		q = fmt.Sprintf("UPDATE %s SET failed_attempts = $2, lock_level = $3, locked_until = $4 WHERE id = $1", k.accounts)
-		_, err := tx.Exec(r.Context(), q, who.id, failed, level, lockedUntil)
+		_, err := tx.Exec(ctx, q, who.id, failed, level, lockedUntil)
 		return err
 	})
 	if err != nil {
-		serverError(w, "login", err)
-		return accountRef{}, false
+		return accountRef{}, 0, time.Time{}, err
 	}
-	switch result {
-	case signedIn:
+	if result != attemptOK {
+		return accountRef{}, result, until, nil
+	}
+	return who, result, until, nil
+}
+
+// lockedReply answers 423 with the time the lock ends.
+func lockedReply(w http.ResponseWriter, until time.Time) {
+	writeJSON(w, http.StatusLocked, map[string]string{"error": "locked", "locked_until": until.Format(time.RFC3339)})
+}
+
+// signIn checks the secret and opens a session. It answers every failure itself; on success it
+// sets the cookie and the caller writes the body.
+func (a *authServer) signIn(w http.ResponseWriter, r *http.Request, k accountKind, key, secret string) (accountRef, bool) {
+	var token string
+	who, result, until, err := a.checkSecret(r.Context(), k, key, secret, func(tx pgx.Tx, id int64) error {
+		var err error
+		token, err = a.newSession(r.Context(), tx, k, id)
+		return err
+	})
+	switch {
+	case err != nil:
+		serverError(w, "login", err)
+	case result == attemptLocked:
+		lockedReply(w, until)
+	case result == attemptWrong:
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "wrong_credentials"})
+	default:
 		a.setCookie(w, r, k, token)
 		return who, true
-	case locked:
-		lockedAnswer(until)
-	default:
-		wrong()
 	}
 	return accountRef{}, false
 }
