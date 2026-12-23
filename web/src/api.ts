@@ -10,7 +10,8 @@ export type Channel = "ID_BRI" | "ID_DANA" | "ID_GOPAY";
 export type Recipient = { id: number; label: string; channel: Channel; account: string; holder_name: string };
 // Rates are at scale 4 (35000000 = Rp3.500 per RM), amounts in sen, idr_amount in whole Rupiah.
 export type Quote = { id: number; amount: number; fee: number; total: number; rate: number; scale: 4; idr_amount: number; rate_at: string; expires_at: string };
-export type Transfer = Omit<Quote, "expires_at"> & { status: "held"; created_at: string; recipient: Recipient };
+export type TransferStatus = "held" | "sending" | "sent" | "paid" | "failed";
+export type Transfer = Omit<Quote, "expires_at"> & { status: TransferStatus; failure_code?: string; created_at: string; recipient: Recipient };
 
 export type Reply<T> =
   | { ok: true; data: T }

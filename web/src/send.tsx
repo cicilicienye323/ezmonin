@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { api, type Quote, type Recipient, type Transfer } from "./api";
+import { api, type Quote, type Recipient, type Transfer, type TransferStatus } from "./api";
 import { maskAccount } from "./forms";
 import { fill } from "./i18n";
 import { formatIDR, formatMYR, formatRate, sendAmount } from "./money";
@@ -272,21 +272,48 @@ export function SendPage({ go, onSignedOut }: { go: Go; onSignedOut: () => void 
 
 type TransferState = { kind: "loading" } | { kind: "error" } | { kind: "ready"; transfer: Transfer; balance: number | null };
 
+// The screen reads the transfer again every 2 seconds for 60 seconds until the payout is final.
+const pollEvery = 2000;
+const pollFor = 60000;
+const isFinal = (s: TransferStatus) => s === "paid" || s === "failed";
+
 export function TransferPage({ id, go, onSignedOut }: { id: string; go: Go; onSignedOut: () => void }) {
   const t = useT();
   const [state, setState] = useState<TransferState>({ kind: "loading" });
-
-  const load = useCallback(async () => {
-    setState({ kind: "loading" });
-    const [r, w] = await Promise.all([api.transfer(id), api.wallet()]);
-    if (!r.ok && r.status === 401) return onSignedOut();
-    if (!r.ok && r.status === 404) return go("/", true);
-    setState(r.ok ? { kind: "ready", transfer: r.data, balance: w.ok ? w.data.balance : null } : { kind: "error" });
-  }, [id, go, onSignedOut]);
+  const [round, setRound] = useState(0);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const deadline = Date.now() + pollFor;
+    setState({ kind: "loading" });
+    async function read() {
+      const [r, w] = await Promise.all([api.transfer(id), api.wallet()]);
+      if (stopped) return;
+      if (!r.ok && r.status === 401) return onSignedOut();
+      if (!r.ok && r.status === 404) return go("/", true);
+      if (r.ok) setState({ kind: "ready", transfer: r.data, balance: w.ok ? w.data.balance : null });
+      else setState((s) => (s.kind === "ready" ? s : { kind: "error" }));
+      if (r.ok && isFinal(r.data.status)) return;
+      if (Date.now() + pollEvery > deadline) return;
+      timer = setTimeout(read, pollEvery);
+    }
+    read();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [id, go, onSignedOut, round]);
+  const load = () => setRound((n) => n + 1);
+
+  let title = t("transferMadeTitle");
+  let body = t("transferHeld");
+  if (state.kind === "ready") {
+    const tr = state.transfer;
+    if (tr.status === "sent") [title, body] = [fill(t("transferSentTitle"), { bank: channelName[tr.recipient.channel] }), t("transferSentBody")];
+    if (tr.status === "paid") [title, body] = [fill(t("transferPaidTitle"), { name: tr.recipient.holder_name }), t("transferPaidBody")];
+    if (tr.status === "failed") [title, body] = [t("transferFailedTitle"), fill(t("transferFailedBody"), { amount: formatMYR(tr.total) })];
+  }
 
   return (
     <Screen>
@@ -308,8 +335,8 @@ export function TransferPage({ id, go, onSignedOut }: { id: string; go: Go; onSi
         {state.kind === "ready" && (
           <>
             <div role="status" className="flex flex-col gap-2">
-              <h1 className="text-[26px] leading-tight font-bold">{t("transferMadeTitle")}</h1>
-              <p className="text-[15px] leading-6 font-medium">{t("transferHeld")}</p>
+              <h1 className="text-[26px] leading-tight font-bold break-words">{title}</h1>
+              <p className="text-[15px] leading-6 font-medium">{body}</p>
             </div>
             <div className="flex flex-col gap-2 rounded-card border-2 border-line px-4 py-3.5">
               <Row label={t("toRow")}>
