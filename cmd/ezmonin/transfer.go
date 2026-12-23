@@ -50,6 +50,7 @@ type transferServer struct {
 func (s *transferServer) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/quotes", jsonOnly(s.quote))
 	mux.HandleFunc("POST /api/transfers", jsonOnly(s.send))
+	mux.HandleFunc("GET /api/transfers", s.list)
 	mux.HandleFunc("GET /api/transfers/{id}", s.get)
 }
 
@@ -138,7 +139,10 @@ type transferView struct {
 	IDRAmount   int64         `json:"idr_amount"`
 	RateAt      time.Time     `json:"rate_at"`
 	CreatedAt   time.Time     `json:"created_at"`
+	SentAt      *time.Time    `json:"sent_at,omitempty"`
+	SettledAt   *time.Time    `json:"settled_at,omitempty"`
 	FailureCode string        `json:"failure_code,omitempty"`
+	Notice      string        `json:"notice,omitempty"`
 	Recipient   recipientView `json:"recipient"`
 }
 
@@ -309,10 +313,15 @@ type storedTransfer struct {
 	quoteID int64
 }
 
-const transferSelect = `SELECT t.id, t.status, coalesce(t.failure_code, ''), q.amount, q.fee, q.total, q.rate, q.idr_amount, q.rate_at, t.created_at, t.quote_id,
+const transferSelect = `SELECT t.id, t.status, coalesce(t.failure_code, ''), q.amount, q.fee, q.total, q.rate, q.idr_amount, q.rate_at,
+	t.created_at, t.sent_at, t.settled_at, coalesce(n.body, ''), t.quote_id,
 	r.id, r.label, r.channel, r.account_number, r.holder_name
 	FROM transfers t JOIN quotes q ON q.id = t.quote_id JOIN recipients r ON r.id = t.recipient_id
+	LEFT JOIN recipient_notices n ON n.transfer_id = t.id
 	WHERE t.sender_id = $1 AND `
+
+// limit: the list shows the newest 20; a full history needs paging.
+const transferListSize = 20
 
 func (s *transferServer) byKey(ctx context.Context, senderID int64, key string) (storedTransfer, bool, error) {
 	return s.read(ctx, transferSelect+"t.request_key = $2", senderID, key)
@@ -323,15 +332,48 @@ func (s *transferServer) byID(ctx context.Context, senderID, id int64) (storedTr
 }
 
 func (s *transferServer) read(ctx context.Context, sql string, args ...any) (storedTransfer, bool, error) {
-	var v storedTransfer
-	err := s.db.QueryRow(ctx, sql, args...).Scan(&v.ID, &v.Status, &v.FailureCode, &v.Amount, &v.Fee, &v.Total, &v.Rate, &v.IDRAmount,
-		&v.RateAt, &v.CreatedAt, &v.quoteID, &v.Recipient.ID, &v.Recipient.Label, &v.Recipient.Channel,
-		&v.Recipient.Account, &v.Recipient.HolderName)
+	v, err := scanTransfer(s.db.QueryRow(ctx, sql, args...))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return v, false, nil
 	}
-	v.Scale = feed.Scale
 	return v, err == nil, err
+}
+
+func scanTransfer(row pgx.Row) (storedTransfer, error) {
+	var v storedTransfer
+	err := row.Scan(&v.ID, &v.Status, &v.FailureCode, &v.Amount, &v.Fee, &v.Total, &v.Rate, &v.IDRAmount,
+		&v.RateAt, &v.CreatedAt, &v.SentAt, &v.SettledAt, &v.Notice, &v.quoteID, &v.Recipient.ID, &v.Recipient.Label,
+		&v.Recipient.Channel, &v.Recipient.Account, &v.Recipient.HolderName)
+	v.Scale = feed.Scale
+	return v, err
+}
+
+// list shows the signed-in Pengirim's own newest transfers.
+func (s *transferServer) list(w http.ResponseWriter, r *http.Request) {
+	who, ok := s.auth.session(w, r, senderKind)
+	if !ok {
+		return
+	}
+	rows, err := s.db.Query(r.Context(), transferSelect+"true ORDER BY t.id DESC LIMIT $2", who.id, transferListSize)
+	if err != nil {
+		serverError(w, "list transfers", err)
+		return
+	}
+	list := []transferView{}
+	for rows.Next() {
+		v, err := scanTransfer(rows)
+		if err != nil {
+			rows.Close()
+			serverError(w, "list transfers", err)
+			return
+		}
+		list = append(list, v.transferView)
+	}
+	if err := rows.Err(); err != nil {
+		serverError(w, "list transfers", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"transfers": list})
 }
 
 // get shows one of the signed-in Pengirim's own transfers. Another person's id is 404, like a missing one.

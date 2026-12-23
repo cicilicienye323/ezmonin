@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"ezmonin/internal/ledger"
+	"ezmonin/internal/recipient"
 )
 
 const (
@@ -289,7 +291,7 @@ func (p *payoutServer) create(ctx context.Context, id int64) error {
 	if payout.ReferenceID != req.ReferenceID {
 		return fmt.Errorf("xendit answered key %s with payout %s for %q", payoutKey(id, req.ReferenceID), payout.ID, payout.ReferenceID)
 	}
-	if _, err := p.db.Exec(ctx, `UPDATE transfers SET status = 'sent', xendit_payout_id = $2, updated_at = now()
+	if _, err := p.db.Exec(ctx, `UPDATE transfers SET status = 'sent', xendit_payout_id = $2, sent_at = now(), updated_at = now()
 		WHERE id = $1 AND status = 'sending'`, id, payout.ID); err != nil {
 		return err
 	}
@@ -331,11 +333,14 @@ func (p *payoutServer) settle(ctx context.Context, id int64, payout xenditPayout
 }
 
 // pay closes the hold: lines 3 and 4 of the money model. The Rupiah left at reserve.
+// It also records the simulated message the recipient's bank or e-wallet would send.
 func (p *payoutServer) pay(ctx context.Context, id int64) error {
 	return pgx.BeginFunc(ctx, p.db, func(tx pgx.Tx) error {
-		var amount, fee, total int64
-		err := tx.QueryRow(ctx, `SELECT q.amount, q.fee, q.total FROM transfers t JOIN quotes q ON q.id = t.quote_id
-			WHERE t.id = $1 AND t.status = 'sent' FOR UPDATE OF t`, id).Scan(&amount, &fee, &total)
+		var amount, fee, total, idr int64
+		var channel, account, sender string
+		err := tx.QueryRow(ctx, `SELECT q.amount, q.fee, q.total, q.idr_amount, r.channel, r.account_number, s.name
+			FROM transfers t JOIN quotes q ON q.id = t.quote_id JOIN recipients r ON r.id = t.recipient_id JOIN senders s ON s.id = t.sender_id
+			WHERE t.id = $1 AND t.status = 'sent' FOR UPDATE OF t`, id).Scan(&amount, &fee, &total, &idr, &channel, &account, &sender)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil // already settled
 		}
@@ -356,9 +361,37 @@ func (p *payoutServer) pay(ctx context.Context, id int64) error {
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE transfers SET status = 'paid', payout_transaction_id = $2, updated_at = now() WHERE id = $1`, id, res.TxID)
+		if _, err := tx.Exec(ctx, `UPDATE transfers SET status = 'paid', payout_transaction_id = $2, settled_at = now(), updated_at = now()
+			WHERE id = $1`, id, res.TxID); err != nil {
+			return err
+		}
+		// In the same transaction as paid, so the recipient hears of it exactly once.
+		_, err = tx.Exec(ctx, "INSERT INTO recipient_notices (transfer_id, channel, body) VALUES ($1, $2, $3)",
+			id, channel, recipientNotice(channel, account, sender, idr))
 		return err
 	})
+}
+
+// recipientNotice is the message the recipient's bank or e-wallet would show, always in Indonesian.
+// No real message is sent.
+func recipientNotice(channel, account, sender string, idr int64) string {
+	from := "EZMONIN / " + strings.ToUpper(sender)
+	switch channel {
+	case recipient.DANA:
+		return fmt.Sprintf("DANA: Saldo masuk Rp%s dari %s.", formatRupiah(idr), from)
+	case recipient.GoPay:
+		return fmt.Sprintf("GoPay: Saldo masuk Rp%s dari %s.", formatRupiah(idr), from)
+	}
+	return fmt.Sprintf("Dana masuk Rp%s ke rek ****%s dari %s.", formatRupiah(idr), account[max(len(account)-4, 0):], from)
+}
+
+// formatRupiah writes whole Rupiah with dots between thousands: 1750000 is "1.750.000".
+func formatRupiah(n int64) string {
+	s := strconv.FormatInt(n, 10)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "." + s[i:]
+	}
+	return s
 }
 
 // refund undoes a payout that will not happen: the hold goes back to the wallet and the
@@ -381,7 +414,7 @@ func (p *payoutServer) refund(ctx context.Context, id int64, code string) error 
 		if _, err := ledger.Reverse(ctx, tx, reserve, fmt.Sprintf("unreserve-%d", id)); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE transfers SET status = 'failed', failure_code = $2, refund_transaction_id = $3, updated_at = now()
+		_, err = tx.Exec(ctx, `UPDATE transfers SET status = 'failed', failure_code = $2, refund_transaction_id = $3, settled_at = now(), updated_at = now()
 			WHERE id = $1`, id, code, back.TxID)
 		return err
 	})
