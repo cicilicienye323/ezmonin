@@ -15,7 +15,7 @@ function App() {
   return (
     <main className="min-h-screen bg-surface text-ink grid place-items-center">
       <div className="text-center">
-        <h1 className="text-2xl font-semibold">EZMonin</h1>
+        <h1 className="text-logo font-extrabold">EZMonin</h1>
         <p className="text-muted">
           API: <span className={health === "ok" ? "text-ok" : "text-bad"}>{health}</span>
         </p>
