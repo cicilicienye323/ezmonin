@@ -99,3 +99,9 @@ export function signedInArea(route: Route): boolean {
 export function maskAccount(account: string): string {
   return `•••• ${account.slice(-4)}`;
 }
+
+// retryMinutes turns the server's retry_after seconds into whole minutes, rounded up, at least 1.
+export function retryMinutes(seconds: unknown): string {
+  const s = Number(seconds);
+  return String(Number.isFinite(s) && s > 60 ? Math.ceil(s / 60) : 1);
+}

@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useState, type FormEvent } from "react";
 import { api, type Me, type Transfer } from "./api";
-import { checkSignup, type FieldErrors } from "./forms";
+import { checkSignup, retryMinutes, type FieldErrors } from "./forms";
 import { fill, type MessageKey } from "./i18n";
 import { formatMYR } from "./money";
 import { statusKey } from "./timeline";
@@ -39,6 +39,8 @@ export function SignupPage({ go, onSignedIn }: Nav) {
     if (r.ok) return onSignedIn(r.data);
     if (r.error === "invalid_input") {
       setErrors((r.body.fields ?? {}) as FieldErrors);
+    } else if (r.error === "too_many_attempts") {
+      setProblem({ title: t("tooManyTriesTitle"), body: fill(t("tooManyTriesBody"), { n: retryMinutes(r.body.retry_after) }) });
     } else if (r.error === "phone_taken") {
       setProblem({ title: t("phoneTakenTitle"), body: t("phoneTakenBody") });
     } else {
@@ -87,6 +89,9 @@ export function LoginPage({ go, onSignedIn }: Nav) {
     if (r.error === "wrong_credentials") {
       setPinBad(true);
       setProblem({ title: t("wrongTitle"), body: t("wrongBody") });
+    } else if (r.error === "too_many_attempts") {
+      setPinBad(false);
+      setProblem({ title: t("tooManyTriesTitle"), body: fill(t("tooManyTriesBody"), { n: retryMinutes(r.body.retry_after) }) });
     } else if (r.error === "locked") {
       setPinBad(false);
       const time = lockTime(String(r.body.locked_until), lang);

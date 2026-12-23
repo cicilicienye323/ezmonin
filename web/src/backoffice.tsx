@@ -4,6 +4,7 @@ import { RateChart, VolumeChart } from "./charts";
 import { fill } from "./i18n";
 import { formatIDR, formatMYR, formatRate } from "./money";
 import { accountWords, kindWords, ledgerKinds, sumByCurrency, type LedgerKind } from "./office";
+import { retryMinutes } from "./forms";
 import { lockTime } from "./pages";
 import { Alert, Field, focusRing, LangContext, LangSwitch, PrimaryButton, useT } from "./ui";
 
@@ -46,6 +47,8 @@ export function OfficeSignInPage({ onSignedIn }: { onSignedIn: (me: OperatorMe) 
     setPasswordBad(r.error === "wrong_credentials");
     if (r.error === "wrong_credentials") {
       setProblem({ title: t("officeWrongTitle"), body: t("officeWrongBody") });
+    } else if (r.error === "too_many_attempts") {
+      setProblem({ title: t("tooManyTriesTitle"), body: fill(t("tooManyTriesBody"), { n: retryMinutes(r.body.retry_after) }) });
     } else if (r.error === "locked") {
       const time = lockTime(String(r.body.locked_until), lang);
       setProblem({ title: fill(t("lockedTitle"), { time }), body: fill(t("officeLockedBody"), { time }) });

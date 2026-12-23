@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkSignup, isOffice, maskAccount, onlyDigits, redirectFor, routeOf, topupIdOf, transferIdOf } from "../src/forms.ts";
+import { checkSignup, isOffice, maskAccount, onlyDigits, redirectFor, retryMinutes, routeOf, topupIdOf, transferIdOf } from "../src/forms.ts";
 
 test("a second PIN that differs is refused before sending", () => {
   assert.deepEqual(checkSignup("482915", "482916"), { pin2: "pin_mismatch" });
@@ -85,4 +85,11 @@ test("send screens need a Pengirim session and read the transfer id", () => {
   assert.equal(redirectFor(routeOf("/kirim/"), "in"), null);
   assert.equal(transferIdOf("/kiriman/7/"), "7");
   assert.equal(routeOf("/kiriman/abc"), "notFound");
+});
+
+test("the wait after too many tries is shown in whole minutes, rounded up", () => {
+  assert.equal(retryMinutes(900), "15");
+  assert.equal(retryMinutes(61), "2");
+  assert.equal(retryMinutes(1), "1");
+  assert.equal(retryMinutes(undefined), "1");
 });
