@@ -1,4 +1,5 @@
-// Command ezmonin serves the EZMonin remittance API.
+// Command ezmonin serves the EZMonin remittance API. "ezmonin create-operator -email <email> -name <name>"
+// creates an Operator account instead and prints its password once.
 package main
 
 import (
@@ -80,6 +81,13 @@ func main() {
 	defer db.Close()
 	if err := migrations.Migrate(context.Background(), db); err != nil {
 		log.Fatalf("migrate: %v", err)
+	}
+	if len(os.Args) > 1 && os.Args[1] == "create-operator" {
+		if err := createOperator(context.Background(), db, account.DefaultIterations, os.Args[2:], os.Stdout); err != nil {
+			db.Close()
+			log.Fatalf("create-operator: %v", err)
+		}
+		return
 	}
 	auth := &authServer{db: db, now: time.Now, iterations: account.DefaultIterations}
 

@@ -9,6 +9,8 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"math/big"
+	"net/mail"
 	"strconv"
 	"strings"
 	"unicode"
@@ -85,6 +87,37 @@ func CheckPIN(pin string) string {
 		return ErrWeakPIN
 	}
 	return ""
+}
+
+// NormalizeEmail trims and lowercases an Operator email. It returns ok false unless the
+// result is a bare name@domain address of at most 254 characters, without a display name.
+func NormalizeEmail(raw string) (string, bool) {
+	email := strings.ToLower(strings.TrimSpace(raw))
+	if len(email) > 254 {
+		return "", false
+	}
+	addr, err := mail.ParseAddress(email)
+	// A display name ("Nurul <n@x.test>") or comment makes Address differ from the input.
+	if err != nil || addr.Address != email {
+		return "", false
+	}
+	return email, true
+}
+
+// passwordAlphabet leaves out 0, O, 1, l and I, which are easy to misread when copied by hand.
+const passwordAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
+
+// NewPassword returns 16 random characters from the 57 in passwordAlphabet, about 93 bits.
+func NewPassword() (string, error) {
+	out := make([]byte, 16)
+	for i := range out {
+		n, err := rand.Int(rand.Reader, big.NewInt(int64(len(passwordAlphabet))))
+		if err != nil {
+			return "", err
+		}
+		out[i] = passwordAlphabet[n.Int64()]
+	}
+	return string(out), nil
 }
 
 // Production cost of PBKDF2-SHA256, the 2023 OWASP figure.

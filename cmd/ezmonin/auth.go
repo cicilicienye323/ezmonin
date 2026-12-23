@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"mime"
 	"net/http"
@@ -25,7 +26,24 @@ const (
 	maxBodyBytes  = 4 << 10
 )
 
-// authServer signs Pengirim up and in, and keeps their sessions.
+// accountKind names the tables, cookie and idle time of one kind of account.
+// Every field is a constant from this file, never input, so it is safe inside SQL text.
+type accountKind struct {
+	accounts string // table of accounts
+	key      string // column the account signs in with
+	secret   string // column with the PBKDF2 hash
+	sessions string // table of sessions
+	owner    string // column in sessions pointing at the account
+	cookie   string
+	idle     time.Duration
+}
+
+var senderKind = accountKind{
+	accounts: "senders", key: "phone", secret: "pin_hash",
+	sessions: "sessions", owner: "sender_id", cookie: sessionCookie, idle: senderIdle,
+}
+
+// authServer signs Pengirim and Operators in, and keeps their sessions.
 type authServer struct {
 	db         *pgxpool.Pool
 	now        func() time.Time
@@ -40,17 +58,28 @@ func (a *authServer) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/login", jsonOnly(a.login))
 	mux.HandleFunc("POST /api/logout", jsonOnly(a.logout))
 	mux.HandleFunc("GET /api/me", a.me)
+	a.operatorRoutes(mux)
 }
 
-// logout deletes this browser's session and clears the cookie. Without a session it still answers 204.
-func (a *authServer) logout(w http.ResponseWriter, r *http.Request) {
-	if c, err := r.Cookie(sessionCookie); err == nil {
-		if _, err := a.db.Exec(r.Context(), "DELETE FROM sessions WHERE token_hash = $1", hashToken(c.Value)); err != nil {
+// accountRef is who a sign-in or session belongs to.
+type accountRef struct {
+	id   int64
+	name string
+	key  string // phone for a Pengirim, email for an Operator
+}
+
+func (a *authServer) logout(w http.ResponseWriter, r *http.Request) { a.endSession(w, r, senderKind) }
+
+// endSession deletes this browser's session and clears the cookie. Without a session it still answers 204.
+func (a *authServer) endSession(w http.ResponseWriter, r *http.Request, k accountKind) {
+	if c, err := r.Cookie(k.cookie); err == nil {
+		q := fmt.Sprintf("DELETE FROM %s WHERE token_hash = $1", k.sessions)
+		if _, err := a.db.Exec(r.Context(), q, hashToken(c.Value)); err != nil {
 			serverError(w, "logout", err)
 			return
 		}
 	}
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true,
+	http.SetCookie(w, &http.Cookie{Name: k.cookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true,
 		SameSite: http.SameSiteLaxMode, Secure: isHTTPS(r)})
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -69,9 +98,9 @@ func lockFor(level int) time.Duration {
 	}
 }
 
-// dummyHash is verified for unknown numbers, so they take as long as a wrong PIN.
+// dummyHash is verified for unknown accounts, so they take as long as a wrong secret.
 func (a *authServer) dummyHash() string {
-	a.dummyOnce.Do(func() { a.dummy, _ = account.Hash("not-a-pin", a.iterations) })
+	a.dummyOnce.Do(func() { a.dummy, _ = account.Hash("not-a-secret", a.iterations) })
 	return a.dummy
 }
 
@@ -80,59 +109,70 @@ func (a *authServer) login(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
+	phone, _ := account.NormalizePhone(in.Phone) // "" for text that is not a number
+	who, ok := a.signIn(w, r, senderKind, phone, in.PIN)
+	if ok {
+		writeJSON(w, http.StatusOK, senderView{Name: who.name, Phone: who.key})
+	}
+}
+
+// signIn checks the secret, counts wrong attempts with tiered locks, and opens a session.
+// It answers every failure itself; on success it sets the cookie and the caller writes the body.
+// An empty key means input that can never match, which is answered like a wrong secret.
+func (a *authServer) signIn(w http.ResponseWriter, r *http.Request, k accountKind, key, secret string) (accountRef, bool) {
 	wrong := func() { writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "wrong_credentials"}) }
-	phone, code := account.NormalizePhone(in.Phone)
-	if code != "" {
-		account.Verify(a.dummyHash(), in.PIN)
+	lockedAnswer := func(until time.Time) {
+		writeJSON(w, http.StatusLocked, map[string]string{"error": "locked", "locked_until": until.Format(time.RFC3339)})
+	}
+	if key == "" {
+		account.Verify(a.dummyHash(), secret)
 		wrong()
-		return
+		return accountRef{}, false
+	}
+
+	// Step 1, no lock held: find the account and check the secret. PBKDF2 is slow, so it never runs
+	// while a database connection waits on a row lock.
+	var who accountRef
+	var hash string
+	var lockedUntil *time.Time
+	q := fmt.Sprintf("SELECT id, %s, locked_until FROM %s WHERE %s = $1", k.secret, k.accounts, k.key)
+	err := a.db.QueryRow(r.Context(), q, key).Scan(&who.id, &hash, &lockedUntil)
+	if errors.Is(err, pgx.ErrNoRows) {
+		account.Verify(a.dummyHash(), secret)
+		wrong()
+		return accountRef{}, false
+	}
+	if err != nil {
+		serverError(w, "login", err)
+		return accountRef{}, false
+	}
+	if lockedUntil != nil && a.now().Before(*lockedUntil) {
+		lockedAnswer(*lockedUntil)
+		return accountRef{}, false
+	}
+	ok, err := account.Verify(hash, secret)
+	if err != nil {
+		serverError(w, "verify secret", err)
+		return accountRef{}, false
 	}
 
 	type outcome int
 	const (
 		signedIn outcome = iota
-		badPIN
+		badSecret
 		locked
 	)
 	var (
 		result outcome
 		until  time.Time
-		view   senderView
 		token  string
 	)
-	// Step 1, no lock held: find the account and check the PIN. PBKDF2 is slow, so it never runs
-	// while a database connection waits on a row lock.
-	var id int64
-	var hash string
-	var lockedUntil *time.Time
-	err := a.db.QueryRow(r.Context(), "SELECT id, pin_hash, locked_until FROM senders WHERE phone = $1", phone).
-		Scan(&id, &hash, &lockedUntil)
-	if errors.Is(err, pgx.ErrNoRows) {
-		account.Verify(a.dummyHash(), in.PIN)
-		wrong()
-		return
-	}
-	if err != nil {
-		serverError(w, "login", err)
-		return
-	}
-	if lockedUntil != nil && a.now().Before(*lockedUntil) {
-		writeJSON(w, http.StatusLocked, map[string]string{"error": "locked", "locked_until": lockedUntil.Format(time.RFC3339)})
-		return
-	}
-	ok, err := account.Verify(hash, in.PIN)
-	if err != nil {
-		serverError(w, "verify pin", err)
-		return
-	}
-
 	// Step 2: count the attempt under the row lock, so concurrent wrong attempts count one by one.
 	err = pgx.BeginFunc(r.Context(), a.db, func(tx pgx.Tx) error {
 		var failed, level int
-		err := tx.QueryRow(r.Context(), `SELECT name, phone, failed_attempts, lock_level, locked_until
-			FROM senders WHERE id = $1 FOR UPDATE`, id).
-			Scan(&view.Name, &view.Phone, &failed, &level, &lockedUntil)
-		if err != nil {
+		q := fmt.Sprintf(`SELECT name, %s, failed_attempts, lock_level, locked_until FROM %s WHERE id = $1 FOR UPDATE`,
+			k.key, k.accounts)
+		if err := tx.QueryRow(r.Context(), q, who.id).Scan(&who.name, &who.key, &failed, &level, &lockedUntil); err != nil {
 			return err
 		}
 		now := a.now()
@@ -147,36 +187,38 @@ func (a *authServer) login(w http.ResponseWriter, r *http.Request) {
 		}
 		if ok {
 			result = signedIn
-			if _, err := tx.Exec(r.Context(), `UPDATE senders SET failed_attempts = 0, lock_level = 0, locked_until = NULL
-				WHERE id = $1`, id); err != nil {
+			q := fmt.Sprintf("UPDATE %s SET failed_attempts = 0, lock_level = 0, locked_until = NULL WHERE id = $1", k.accounts)
+			if _, err := tx.Exec(r.Context(), q, who.id); err != nil {
 				return err
 			}
-			token, err = a.newSession(r.Context(), tx, id)
+			var err error
+			token, err = a.newSession(r.Context(), tx, k, who.id)
 			return err
 		}
 		failed++
-		result = badPIN
+		result = badSecret
 		if failed >= maxFailedAttempts {
 			until = now.Add(lockFor(level))
 			lockedUntil, failed, level, result = &until, 0, level+1, locked
 		}
-		_, err = tx.Exec(r.Context(), `UPDATE senders SET failed_attempts = $2, lock_level = $3, locked_until = $4
-			WHERE id = $1`, id, failed, level, lockedUntil)
+		q = fmt.Sprintf("UPDATE %s SET failed_attempts = $2, lock_level = $3, locked_until = $4 WHERE id = $1", k.accounts)
+		_, err := tx.Exec(r.Context(), q, who.id, failed, level, lockedUntil)
 		return err
 	})
 	if err != nil {
 		serverError(w, "login", err)
-		return
+		return accountRef{}, false
 	}
 	switch result {
 	case signedIn:
-		a.setCookie(w, r, token)
-		writeJSON(w, http.StatusOK, view)
+		a.setCookie(w, r, k, token)
+		return who, true
 	case locked:
-		writeJSON(w, http.StatusLocked, map[string]string{"error": "locked", "locked_until": until.Format(time.RFC3339)})
+		lockedAnswer(until)
 	default:
 		wrong()
 	}
+	return accountRef{}, false
 }
 
 type senderView struct {
@@ -220,7 +262,7 @@ func (a *authServer) signup(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		token, err = a.newSession(r.Context(), tx, id)
+		token, err = a.newSession(r.Context(), tx, senderKind, id)
 		return err
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -231,54 +273,63 @@ func (a *authServer) signup(w http.ResponseWriter, r *http.Request) {
 		serverError(w, "signup", err)
 		return
 	}
-	a.setCookie(w, r, token)
+	a.setCookie(w, r, senderKind, token)
 	writeJSON(w, http.StatusCreated, senderView{Name: name, Phone: phone})
 }
 
-// me returns who is signed in, and moves the session end 7 days ahead.
+// me returns which Pengirim is signed in, and moves the session end 7 days ahead.
 func (a *authServer) me(w http.ResponseWriter, r *http.Request) {
-	c, err := r.Cookie(sessionCookie)
+	if who, ok := a.session(w, r, senderKind); ok {
+		writeJSON(w, http.StatusOK, senderView{Role: "sender", Name: who.name, Phone: who.key})
+	}
+}
+
+// session finds the account behind this browser's cookie of kind k and moves the session end
+// k.idle ahead. It answers 401 or 500 itself when there is no live session.
+func (a *authServer) session(w http.ResponseWriter, r *http.Request, k accountKind) (accountRef, bool) {
+	c, err := r.Cookie(k.cookie)
 	if err != nil {
 		unauthorized(w)
-		return
+		return accountRef{}, false
 	}
 	hash := hashToken(c.Value)
 	now := a.now()
-	var v senderView
+	var who accountRef
 	var expires time.Time
-	err = a.db.QueryRow(r.Context(), `SELECT s.name, s.phone, x.expires_at FROM sessions x
-		JOIN senders s ON s.id = x.sender_id WHERE x.token_hash = $1`, hash).Scan(&v.Name, &v.Phone, &expires)
+	q := fmt.Sprintf(`SELECT a.id, a.name, a.%s, x.expires_at FROM %s x JOIN %s a ON a.id = x.%s WHERE x.token_hash = $1`,
+		k.key, k.sessions, k.accounts, k.owner)
+	err = a.db.QueryRow(r.Context(), q, hash).Scan(&who.id, &who.name, &who.key, &expires)
 	if errors.Is(err, pgx.ErrNoRows) {
 		unauthorized(w)
-		return
+		return accountRef{}, false
 	}
 	if err != nil {
-		serverError(w, "me", err)
-		return
+		serverError(w, "session", err)
+		return accountRef{}, false
 	}
 	if !now.Before(expires) {
-		a.db.Exec(r.Context(), "DELETE FROM sessions WHERE token_hash = $1", hash)
+		a.db.Exec(r.Context(), fmt.Sprintf("DELETE FROM %s WHERE token_hash = $1", k.sessions), hash)
 		unauthorized(w)
-		return
+		return accountRef{}, false
 	}
-	if _, err := a.db.Exec(r.Context(), "UPDATE sessions SET expires_at = $2 WHERE token_hash = $1", hash, now.Add(senderIdle)); err != nil {
+	q = fmt.Sprintf("UPDATE %s SET expires_at = $2 WHERE token_hash = $1", k.sessions)
+	if _, err := a.db.Exec(r.Context(), q, hash, now.Add(k.idle)); err != nil {
 		serverError(w, "extend session", err)
-		return
+		return accountRef{}, false
 	}
-	a.setCookie(w, r, c.Value)
-	v.Role = "sender"
-	writeJSON(w, http.StatusOK, v)
+	a.setCookie(w, r, k, c.Value)
+	return who, true
 }
 
 // newSession stores the SHA-256 of a random token; only the browser holds the token itself.
-func (a *authServer) newSession(ctx context.Context, tx pgx.Tx, senderID int64) (string, error) {
+func (a *authServer) newSession(ctx context.Context, tx pgx.Tx, k accountKind, id int64) (string, error) {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
 		return "", err
 	}
 	token := base64.RawURLEncoding.EncodeToString(raw)
-	_, err := tx.Exec(ctx, "INSERT INTO sessions (token_hash, sender_id, expires_at) VALUES ($1, $2, $3)",
-		hashToken(token), senderID, a.now().Add(senderIdle))
+	q := fmt.Sprintf("INSERT INTO %s (token_hash, %s, expires_at) VALUES ($1, $2, $3)", k.sessions, k.owner)
+	_, err := tx.Exec(ctx, q, hashToken(token), id, a.now().Add(k.idle))
 	return token, err
 }
 
@@ -287,12 +338,12 @@ func hashToken(token string) []byte {
 	return sum[:]
 }
 
-func (a *authServer) setCookie(w http.ResponseWriter, r *http.Request, token string) {
+func (a *authServer) setCookie(w http.ResponseWriter, r *http.Request, k accountKind, token string) {
 	http.SetCookie(w, &http.Cookie{
-		Name:     sessionCookie,
+		Name:     k.cookie,
 		Value:    token,
 		Path:     "/",
-		MaxAge:   int(senderIdle / time.Second),
+		MaxAge:   int(k.idle / time.Second),
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
 		Secure:   isHTTPS(r),
