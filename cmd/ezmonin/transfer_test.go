@@ -45,6 +45,7 @@ func startSendAPI(t *testing.T) sendEnv {
 	payouts := &payoutServer{db: db, xendit: newXenditClient("xnd_development_test", xenditSrv.URL), token: testCallbackToken}
 	mux := newMux(fakeDB{}, rates, auth, nil, &transferServer{db: db, auth: auth, rates: rates, now: clk.Now})
 	payouts.routes(mux)
+	(&officeServer{db: db, auth: auth, now: clk.Now}).routes(mux)
 	api := httptest.NewServer(mux)
 	fake.WebhookURL = api.URL + "/api/xendit/webhook"
 	t.Cleanup(api.Close)
