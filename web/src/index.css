@@ -1,0 +1,10 @@
+@import "tailwindcss";
+
+/* Placeholder tokens until the brand is set. */
+@theme {
+  --color-surface: #fafaf9;
+  --color-ink: #1c1917;
+  --color-muted: #78716c;
+  --color-ok: #15803d;
+  --color-bad: #b91c1c;
+}

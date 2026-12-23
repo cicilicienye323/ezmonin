@@ -1,0 +1,14 @@
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: ezmonin
+      POSTGRES_PASSWORD: ezmonin
+      POSTGRES_DB: ezmonin
+    ports:
+      - "127.0.0.1:5441:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+
+volumes:
+  pgdata:

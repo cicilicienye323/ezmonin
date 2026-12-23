@@ -1,0 +1,73 @@
+// Command ezmonin serves the EZMonin remittance API.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"log"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// pinger is the slice of *pgxpool.Pool the health check needs.
+type pinger interface {
+	Ping(ctx context.Context) error
+}
+
+func newMux(db pinger) *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		status, code := "ok", http.StatusOK
+		if err := db.Ping(ctx); err != nil {
+			status, code = "database unreachable", http.StatusServiceUnavailable
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(code)
+		json.NewEncoder(w).Encode(map[string]string{"status": status})
+	})
+	return mux
+}
+
+// loadDotEnv sets variables from ./.env that are not already in the environment.
+func loadDotEnv() {
+	data, err := os.ReadFile(".env")
+	if err != nil {
+		return
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if !ok || strings.HasPrefix(key, "#") {
+			continue
+		}
+		if _, set := os.LookupEnv(key); !set {
+			os.Setenv(key, value)
+		}
+	}
+}
+
+func main() {
+	loadDotEnv()
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		log.Fatal("DATABASE_URL is not set, copy .env.example to .env")
+	}
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8091"
+	}
+
+	db, err := pgxpool.New(context.Background(), dsn)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer db.Close()
+
+	log.Printf("ezmonin api listening on :%s", port)
+	log.Fatal(http.ListenAndServe(":"+port, newMux(db)))
+}
