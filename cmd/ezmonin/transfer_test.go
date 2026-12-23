@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"ezmonin/internal/fakexendit"
 	"ezmonin/internal/feed"
 	"ezmonin/internal/ledger"
 )
@@ -23,6 +24,8 @@ type sendEnv struct {
 	clk       *clock
 	base      string
 	recipient float64 // Siti's recipient Ibu, AMINAH at BRI
+	xendit    *fakexendit.Server
+	payouts   *payoutServer
 }
 
 var sendStart = time.Date(2027, 1, 4, 10, 0, 0, 0, time.UTC)
@@ -36,7 +39,14 @@ func startSendAPI(t *testing.T) sendEnv {
 	auth := &authServer{db: db, now: clk.Now, iterations: 1000}
 	rates := newRateStore(clk.Now)
 	setRate(rates, 35400000)
-	api := httptest.NewServer(newMux(fakeDB{}, rates, auth, nil, &transferServer{db: db, auth: auth, rates: rates, now: clk.Now}))
+	fake := fakexendit.New("xnd_development_test", "", testCallbackToken)
+	xenditSrv := httptest.NewServer(fake)
+	t.Cleanup(xenditSrv.Close)
+	payouts := &payoutServer{db: db, xendit: newXenditClient("xnd_development_test", xenditSrv.URL), token: testCallbackToken}
+	mux := newMux(fakeDB{}, rates, auth, nil, &transferServer{db: db, auth: auth, rates: rates, now: clk.Now})
+	payouts.routes(mux)
+	api := httptest.NewServer(mux)
+	fake.WebhookURL = api.URL + "/api/xendit/webhook"
 	t.Cleanup(api.Close)
 
 	siti := newClient(t, api.URL)
@@ -46,7 +56,7 @@ func startSendAPI(t *testing.T) sendEnv {
 	if r.status != http.StatusCreated {
 		t.Fatalf("recipient: %d %v", r.status, r.body)
 	}
-	return sendEnv{siti: siti, db: db, rates: rates, clk: clk, base: api.URL, recipient: r.body["id"].(float64)}
+	return sendEnv{siti: siti, db: db, rates: rates, clk: clk, base: api.URL, recipient: r.body["id"].(float64), xendit: fake, payouts: payouts}
 }
 
 func setRate(s *rateStore, partner int64) {

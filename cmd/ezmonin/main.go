@@ -115,6 +115,17 @@ func main() {
 		log.Print("STRIPE_SECRET_KEY or STRIPE_WEBHOOK_SECRET is not set, top-up is off")
 	}
 
+	if err := xenditSettingsError(os.Getenv("XENDIT_SECRET_KEY"), os.Getenv("XENDIT_CALLBACK_TOKEN"), os.Getenv("XENDIT_API_BASE")); err != nil {
+		db.Close()
+		log.Fatal(err)
+	}
+	payouts := &payoutServer{db: db, xendit: newXenditClient(os.Getenv("XENDIT_SECRET_KEY"), os.Getenv("XENDIT_API_BASE")),
+		token: os.Getenv("XENDIT_CALLBACK_TOKEN")}
+	if payouts.xendit == nil {
+		log.Print("XENDIT_SECRET_KEY is not set, payouts are off: transfers stay held")
+	}
+	go payouts.run(context.Background())
+
 	rates := newRateStore(time.Now)
 	go runFeed(context.Background(), feedConfig{
 		URL:          mitraURL,
@@ -126,5 +137,7 @@ func main() {
 	}, rates)
 
 	log.Printf("ezmonin api listening on :%s", port)
-	log.Fatal(http.ListenAndServe(":"+port, newMux(db, rates, auth, topups, &transferServer{db: db, auth: auth, rates: rates, now: time.Now})))
+	mux := newMux(db, rates, auth, topups, &transferServer{db: db, auth: auth, rates: rates, now: time.Now})
+	payouts.routes(mux)
+	log.Fatal(http.ListenAndServe(":"+port, mux))
 }

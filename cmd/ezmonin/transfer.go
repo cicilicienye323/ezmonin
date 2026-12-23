@@ -128,17 +128,18 @@ func (s *transferServer) quote(w http.ResponseWriter, r *http.Request) {
 }
 
 type transferView struct {
-	ID        int64         `json:"id"`
-	Status    string        `json:"status"`
-	Amount    int64         `json:"amount"`
-	Fee       int64         `json:"fee"`
-	Total     int64         `json:"total"`
-	Rate      int64         `json:"rate"`
-	Scale     int           `json:"scale"`
-	IDRAmount int64         `json:"idr_amount"`
-	RateAt    time.Time     `json:"rate_at"`
-	CreatedAt time.Time     `json:"created_at"`
-	Recipient recipientView `json:"recipient"`
+	ID          int64         `json:"id"`
+	Status      string        `json:"status"`
+	Amount      int64         `json:"amount"`
+	Fee         int64         `json:"fee"`
+	Total       int64         `json:"total"`
+	Rate        int64         `json:"rate"`
+	Scale       int           `json:"scale"`
+	IDRAmount   int64         `json:"idr_amount"`
+	RateAt      time.Time     `json:"rate_at"`
+	CreatedAt   time.Time     `json:"created_at"`
+	FailureCode string        `json:"failure_code,omitempty"`
+	Recipient   recipientView `json:"recipient"`
 }
 
 // sendProblem is a refusal found inside the send transaction; the transaction rolls back.
@@ -308,7 +309,7 @@ type storedTransfer struct {
 	quoteID int64
 }
 
-const transferSelect = `SELECT t.id, t.status, q.amount, q.fee, q.total, q.rate, q.idr_amount, q.rate_at, t.created_at, t.quote_id,
+const transferSelect = `SELECT t.id, t.status, coalesce(t.failure_code, ''), q.amount, q.fee, q.total, q.rate, q.idr_amount, q.rate_at, t.created_at, t.quote_id,
 	r.id, r.label, r.channel, r.account_number, r.holder_name
 	FROM transfers t JOIN quotes q ON q.id = t.quote_id JOIN recipients r ON r.id = t.recipient_id
 	WHERE t.sender_id = $1 AND `
@@ -323,7 +324,7 @@ func (s *transferServer) byID(ctx context.Context, senderID, id int64) (storedTr
 
 func (s *transferServer) read(ctx context.Context, sql string, args ...any) (storedTransfer, bool, error) {
 	var v storedTransfer
-	err := s.db.QueryRow(ctx, sql, args...).Scan(&v.ID, &v.Status, &v.Amount, &v.Fee, &v.Total, &v.Rate, &v.IDRAmount,
+	err := s.db.QueryRow(ctx, sql, args...).Scan(&v.ID, &v.Status, &v.FailureCode, &v.Amount, &v.Fee, &v.Total, &v.Rate, &v.IDRAmount,
 		&v.RateAt, &v.CreatedAt, &v.quoteID, &v.Recipient.ID, &v.Recipient.Label, &v.Recipient.Channel,
 		&v.Recipient.Account, &v.Recipient.HolderName)
 	if errors.Is(err, pgx.ErrNoRows) {
