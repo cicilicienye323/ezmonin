@@ -1,7 +1,8 @@
-import { useContext, useState, type FormEvent } from "react";
+import { useCallback, useContext, useEffect, useState, type FormEvent } from "react";
 import { api, type Me } from "./api";
 import { checkSignup, type FieldErrors } from "./forms";
 import { fill, type MessageKey } from "./i18n";
+import { formatMYR } from "./money";
 import { Alert, Field, LangContext, PinField, PrimaryButton, Screen, SecondaryButton, SwitchLink, Topbar, useT } from "./ui";
 
 type Nav = { go: (path: string) => void; onSignedIn: (me: Me) => void };
@@ -122,9 +123,32 @@ export function LoginPage({ go, onSignedIn }: Nav) {
 
 export type HomeState = { kind: "loading" } | { kind: "error" } | { kind: "ready"; me: Me };
 
+// amountSize keeps the balance on one line in the 342 px block: 44 px fits 13 characters (RM100,000.00).
+// limit: 34 px fits 18 characters (RM9,999,999,999.99); larger balances wrap.
+function amountSize(text: string): string {
+  return text.length > 13 ? "text-[34px]" : "text-[44px]";
+}
+
+type WalletState = { kind: "loading" } | { kind: "error" } | { kind: "ready"; balance: number };
+
 export function HomePage({ state, reload, onSignedOut }: { state: HomeState; reload: () => void; onSignedOut: () => void }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
+  const [wallet, setWallet] = useState<WalletState>({ kind: "loading" });
+
+  const loadWallet = useCallback(async () => {
+    setWallet({ kind: "loading" });
+    const r = await api.wallet();
+    setWallet(r.ok ? { kind: "ready", balance: r.data.balance } : { kind: "error" });
+  }, []);
+
+  // The balance loads once the account is known, and again after every reload of the account.
+  useEffect(() => {
+    if (state.kind === "ready") loadWallet();
+  }, [state.kind, loadWallet]);
+
+  // Loading never shows RM0.00: an empty wallet and a balance not loaded yet must look different.
+  const view = state.kind === "error" || wallet.kind === "error" ? "error" : state.kind === "ready" && wallet.kind === "ready" ? "ready" : "loading";
 
   async function logout() {
     setBusy(true);
@@ -136,17 +160,23 @@ export function HomePage({ state, reload, onSignedOut }: { state: HomeState; rel
   return (
     <Screen>
       <Topbar>
-        <div className="mt-8 flex flex-col gap-1" aria-busy={state.kind === "loading" || undefined}>
-          {state.kind === "loading" ? (
+        <div className="mt-8 flex flex-col" aria-busy={view === "loading" || undefined}>
+          {view === "loading" && (
             <>
               <span className="sr-only">{t("loading")}</span>
-              <span aria-hidden="true" className="h-5 w-12 rounded-full bg-on-brand/10" />
-              <span aria-hidden="true" className="h-8 w-48 rounded-full bg-on-brand/10" />
+              <span aria-hidden="true" className="h-6 w-40 rounded-full bg-on-brand/10" />
+              <span aria-hidden="true" className="mt-4 h-5 w-28 rounded-full bg-on-brand/10" />
+              <span aria-hidden="true" className="mt-1 h-14 w-56 rounded-2xl bg-on-brand/10" />
             </>
-          ) : (
+          )}
+          {view === "error" && <span className="text-[17px] font-semibold text-on-brand-muted">{t("hello")}</span>}
+          {view === "ready" && state.kind === "ready" && wallet.kind === "ready" && (
             <>
-              <span className="text-[17px] font-semibold text-on-brand-muted">{t("hello")}</span>
-              {state.kind === "ready" && <span className="text-[28px] leading-tight font-extrabold break-words">{state.me.name}</span>}
+              <span className="text-[17px] font-semibold break-words text-on-brand-muted">
+                {t("hello")} {state.me.name}
+              </span>
+              <span className="mt-4 text-[15px] font-medium text-on-brand-muted">{t("walletBalance")}</span>
+              <span className={`mt-1 leading-tight font-extrabold tracking-[-1px] tabular-nums ${amountSize(formatMYR(wallet.balance))}`}>{formatMYR(wallet.balance)}</span>
             </>
           )}
         </div>
@@ -154,10 +184,10 @@ export function HomePage({ state, reload, onSignedOut }: { state: HomeState; rel
           <SecondaryButton onClick={logout} busy={busy}>{t("logoutButton")}</SecondaryButton>
         </div>
       </Topbar>
-      {state.kind === "error" && (
+      {view === "error" && (
         <div className="flex flex-col gap-4 px-6 pt-6">
           <Alert title={t("homeErrorTitle")} body={t("homeErrorBody")} />
-          <PrimaryButton type="button" onClick={reload}>{t("homeReload")}</PrimaryButton>
+          <PrimaryButton type="button" onClick={state.kind === "error" ? reload : loadWallet}>{t("homeReload")}</PrimaryButton>
         </div>
       )}
     </Screen>

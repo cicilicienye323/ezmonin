@@ -48,6 +48,7 @@ const id = {
   loginOfflineBody: "Kamu belum masuk. Periksa internet, lalu tekan Masuk ke akun lagi.",
 
   hello: "Halo,",
+  walletBalance: "Saldo dompet",
   logoutButton: "Keluar dari akun",
   homeErrorTitle: "Data akun gagal dimuat",
   homeErrorBody: "Kamu masih masuk. Tidak ada yang berubah.",
@@ -119,6 +120,7 @@ export const messages: Record<Lang, Record<MessageKey, string>> = {
     loginOfflineBody: "You are not signed in. Check your internet, then press Sign in again.",
 
     hello: "Hello,",
+    walletBalance: "Wallet balance",
     logoutButton: "Sign out",
     homeErrorTitle: "Account details failed to load",
     homeErrorBody: "You are still signed in. Nothing changed.",
