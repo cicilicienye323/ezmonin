@@ -22,6 +22,16 @@ export type Transfer = Omit<Quote, "expires_at"> & {
   recipient: Recipient;
 };
 
+// Back office. Amounts in the smallest unit of their currency; rates at scale 4.
+export type Position = { code: string; currency: "MYR" | "IDR"; balance: number };
+export type Positions = { accounts: Position[]; wallets: { count: number; balance: number } };
+export type Profit = { fee_income: number; fx_spread: number; paid_count: number };
+export type LedgerEntry = { account: string | null; sender_name: string | null; currency: "MYR" | "IDR"; amount: number };
+export type LedgerTransaction = { id: number; kind: string; key: string; reverses_id: number | null; created_at: string; entries: LedgerEntry[] };
+export type LedgerPage = { transactions: LedgerTransaction[]; next_before?: number };
+export type RateHour = { hour: string; low: number; high: number; last: number; customer_last: number };
+export type VolumeDay = { day: string; paid_count: number; paid_amount: number; failed_count: number; open_count: number };
+
 export type Reply<T> =
   | { ok: true; data: T }
   | { ok: false; status: number; error: string; body: Record<string, unknown> }
@@ -65,4 +75,10 @@ export const api = {
   operatorMe: () => call<OperatorMe>("GET", "/api/operator/me"),
   operatorLogin: (email: string, password: string) => call<OperatorMe>("POST", "/api/operator/login", { email, password }),
   operatorLogout: () => call<object>("POST", "/api/operator/logout", {}),
+  positions: () => call<Positions>("GET", "/api/operator/positions"),
+  profit: () => call<Profit>("GET", "/api/operator/profit"),
+  ledger: (kind: string, before?: number) =>
+    call<LedgerPage>("GET", `/api/operator/ledger?${new URLSearchParams({ ...(kind ? { kind } : {}), ...(before ? { before: String(before) } : {}) })}`),
+  rates: () => call<{ hours: RateHour[]; scale: 4 }>("GET", "/api/operator/rates"),
+  volume: () => call<{ days: VolumeDay[] }>("GET", "/api/operator/volume"),
 };
