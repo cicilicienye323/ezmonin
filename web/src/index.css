@@ -1,10 +1,35 @@
 @import "tailwindcss";
 
-/* Placeholder tokens until the brand is set. */
-@theme {
-  --color-surface: #fafaf9;
-  --color-ink: #1c1917;
-  --color-muted: #78716c;
+/* Font file lives in the repo (SIL OFL, licence next to it), no CDN.
+   limit: one variable TTF (176 KB, weights 200-800, no italic); convert to WOFF2 if page weight matters. */
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  src: url("./fonts/PlusJakartaSans-Variable.ttf") format("truetype");
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Brand tokens, source of truth for values: design system, version V4.
+   Spacing uses Tailwind's default 4 px scale.
+   static: every token is emitted as a CSS variable, also before a utility uses it. */
+@theme static {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --text-logo: 22px;
+
+  --color-brand: #ffcc00;
+  --color-on-brand: #1a1400;
+  --color-on-brand-muted: #4d3d00;
+  --color-primary: #1a1400;
+  --color-on-primary: #ffffff;
+  --color-surface: #ffffff;
+  --color-panel: #f4f4f2;
+  --color-ink: #1a1400;
+  --color-muted: #5c5a52;
   --color-ok: #15803d;
   --color-bad: #b91c1c;
+  --color-warn: #1d4ed8;
+
+  --radius-card: 16px;
+  --radius-block: 32px;
 }
