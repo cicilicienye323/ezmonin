@@ -146,16 +146,24 @@ export function PinField({ label, value, onChange, error, help, autoComplete, in
   );
 }
 
+// Spinner turns while something is being sent; it takes the colour of the text next to it.
+export function Spinner() {
+  return <span aria-hidden="true" className="inline-block size-[18px] shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent" />;
+}
+
 // fit sizes the button to its text instead of the full width, for wide back office screens.
-export function PrimaryButton({ children, busy, type = "submit", onClick, fit }: { children: ReactNode; busy?: boolean; type?: "submit" | "button"; onClick?: () => void; fit?: boolean }) {
+// busy shows the spinner while a request runs; off is a button that cannot be pressed now, like after too many tries.
+export function PrimaryButton({ children, busy, off, type = "submit", onClick, fit }: { children: ReactNode; busy?: boolean; off?: boolean; type?: "submit" | "button"; onClick?: () => void; fit?: boolean }) {
+  const look = off ? "bg-panel text-muted disabled:cursor-not-allowed" : "bg-primary text-on-primary disabled:cursor-wait disabled:bg-muted";
   return (
     <button
       type={type}
       onClick={onClick}
-      disabled={busy}
+      disabled={busy || off}
       aria-busy={busy || undefined}
-      className={`h-14 ${fit ? "w-fit px-12" : "w-full px-6"} cursor-pointer rounded-full bg-primary text-base font-bold text-on-primary disabled:cursor-wait disabled:bg-muted ${focusRing}`}
+      className={`inline-flex h-14 ${fit ? "w-fit px-12" : "w-full px-6"} cursor-pointer items-center justify-center gap-2.5 rounded-full text-base font-bold ${look} ${focusRing}`}
     >
+      {busy && <Spinner />}
       {children}
     </button>
   );
