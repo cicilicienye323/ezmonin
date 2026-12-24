@@ -11,8 +11,20 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func recipientBody(label, channel, account, name string) map[string]string {
-	return map[string]string{"label": label, "channel": channel, "account": account, "name": name}
+func numberBody(channel, account string) map[string]string {
+	return map[string]string{"channel": channel, "account": account}
+}
+
+func saveBody(label, channel, account string) map[string]string {
+	return map[string]string{"label": label, "channel": channel, "account": account}
+}
+
+// addRecipient checks the number, then saves it, as the web does.
+func addRecipient(c *apiClient, label, channel, account string) apiReply {
+	if r := c.do("POST", "/api/recipients/check", numberBody(channel, account)); r.status != http.StatusOK {
+		return r
+	}
+	return c.do("POST", "/api/recipients", saveBody(label, channel, account))
 }
 
 func startRecipientAPI(t *testing.T) (*apiClient, *pgxpool.Pool) {
@@ -31,12 +43,19 @@ func countRecipients(t *testing.T, db *pgxpool.Pool) int {
 	return n
 }
 
-// AC-1
-func TestSaveMatchingBRIRecipient(t *testing.T) {
+// AC-1: the check shows the bank's name for a number; saving stores that name.
+func TestCheckShowsNameThenSaveStoresIt(t *testing.T) {
 	c, db := startRecipientAPI(t)
-	r := c.do("POST", "/api/recipients", recipientBody("Ibu", "ID_BRI", "0023 0100 0123 308", "Aminah"))
-	if r.status != http.StatusCreated || r.body["label"] != "Ibu" || r.body["channel"] != "ID_BRI" ||
-		r.body["account"] != "002301000123308" || r.body["holder_name"] != "AMINAH" || r.body["id"] == nil {
+	r := c.do("POST", "/api/recipients/check", numberBody("ID_BRI", "0023 0100 0123 308"))
+	if r.status != http.StatusOK || r.body["holder_name"] != "AMINAH" || r.body["account"] != "002301000123308" ||
+		r.body["channel"] != "ID_BRI" || r.body["id"] != nil {
+		t.Fatalf("check: %d %v", r.status, r.body)
+	}
+	if n := countRecipients(t, db); n != 0 {
+		t.Fatalf("check saved %d recipients, want 0", n)
+	}
+	r = c.do("POST", "/api/recipients", saveBody("Ibu", "ID_BRI", "002301000123308"))
+	if r.status != http.StatusCreated || r.body["label"] != "Ibu" || r.body["holder_name"] != "AMINAH" || r.body["id"] == nil {
 		t.Fatalf("save: %d %v", r.status, r.body)
 	}
 	var holder string
@@ -50,59 +69,54 @@ func TestSaveMatchingBRIRecipient(t *testing.T) {
 // AC-2
 func TestSaveEwalletRecipients(t *testing.T) {
 	c, _ := startRecipientAPI(t)
-	cases := []struct{ channel, account, name, wantAccount, wantHolder string }{
-		{"ID_DANA", "+62 812-3456-7890", "Aminah", "081234567890", "AMINAH"},
-		{"ID_GOPAY", "085711223344", "budi santoso", "085711223344", "BUDI SANTOSO"},
+	cases := []struct{ channel, account, wantAccount, wantHolder string }{
+		{"ID_DANA", "+62 812-3456-7890", "081234567890", "AMINAH"},
+		{"ID_GOPAY", "085711223344", "085711223344", "BUDI SANTOSO"},
 	}
 	for _, k := range cases {
-		r := c.do("POST", "/api/recipients", recipientBody("Adik", k.channel, k.account, k.name))
+		r := addRecipient(c, "Adik", k.channel, k.account)
 		if r.status != http.StatusCreated || r.body["account"] != k.wantAccount || r.body["holder_name"] != k.wantHolder {
 			t.Errorf("%s: %d %v", k.channel, r.status, r.body)
 		}
 	}
 }
 
-// AC-3: a wrong name saves nothing and never reveals the name the bank has.
-func TestMismatchedNameIsNotSaved(t *testing.T) {
+// AC-3: saving needs a check of that same number, and a name from the browser is ignored.
+func TestSaveNeedsACheckOfThatNumber(t *testing.T) {
 	c, db := startRecipientAPI(t)
-	cases := []struct{ account, name, secret string }{
-		{"002301000123308", "Siti", "AMINAH"},
-		{"034101000743303", "Wahyuningsih", "SRI WAHYUNINGSIH"},
-		{"002301000123308", "Amina", "AMINAH"},
+	if r := c.do("POST", "/api/recipients", saveBody("Ibu", "ID_BRI", "002301000123308")); r.status != http.StatusConflict || r.body["error"] != "check_first" {
+		t.Fatalf("save without a check: %d %v", r.status, r.body)
 	}
-	for _, k := range cases {
-		r := c.do("POST", "/api/recipients", recipientBody("Ibu", "ID_BRI", k.account, k.name))
-		if r.status != http.StatusUnprocessableEntity || r.body["error"] != "name_mismatch" {
-			t.Errorf("%s %q: %d %v", k.account, k.name, r.status, r.body)
-		}
-		if strings.Contains(strings.ToUpper(fmt.Sprint(r.body)), k.secret) {
-			t.Errorf("%s: reply reveals the bank's name: %v", k.account, r.body)
-		}
+	c.do("POST", "/api/recipients/check", numberBody("ID_GOPAY", "085711223344"))
+	if r := c.do("POST", "/api/recipients", saveBody("Ibu", "ID_BRI", "002301000123308")); r.status != http.StatusConflict || r.body["error"] != "check_first" {
+		t.Fatalf("save after checking another number: %d %v", r.status, r.body)
 	}
 	if n := countRecipients(t, db); n != 0 {
 		t.Fatalf("%d recipients, want 0", n)
 	}
-	// One common first word is not enough when the bank has two or more.
-	if r := c.do("POST", "/api/recipients", recipientBody("Kakak", "ID_BRI", "034101000743303", "Sri")); r.status != http.StatusUnprocessableEntity {
-		t.Fatalf("first word alone: %d %v", r.status, r.body)
-	}
-	if r := c.do("POST", "/api/recipients", recipientBody("Kakak", "ID_BRI", "034101000743303", "sri  wahyuningsih")); r.status != http.StatusCreated ||
-		r.body["holder_name"] != "SRI WAHYUNINGSIH BINTI SLAMET RIYADI" {
-		t.Fatalf("first words of the bank name: %d %v", r.status, r.body)
+	c.do("POST", "/api/recipients/check", numberBody("ID_BRI", "002301000123308"))
+	body := saveBody("Ibu", "ID_BRI", "002301000123308")
+	body["holder_name"] = "SITI PALSU"
+	if r := c.do("POST", "/api/recipients", body); r.status != http.StatusCreated || r.body["holder_name"] != "AMINAH" {
+		t.Fatalf("save with a name from the browser: %d %v", r.status, r.body)
 	}
 }
 
 // AC-4
-func TestUnknownOrUncheckableAccountIsNotSaved(t *testing.T) {
+func TestUnknownOrUncheckableAccount(t *testing.T) {
 	c, db := startRecipientAPI(t)
-	if r := c.do("POST", "/api/recipients", recipientBody("Ibu", "ID_BRI", "002301000000001", "Aminah")); r.status != http.StatusNotFound || r.body["error"] != "account_not_found" {
+	if r := c.do("POST", "/api/recipients/check", numberBody("ID_BRI", "002301000000001")); r.status != http.StatusNotFound || r.body["error"] != "account_not_found" {
 		t.Errorf("unknown: %d %v", r.status, r.body)
 	}
-	if r := c.do("POST", "/api/recipients", recipientBody("Ibu", "ID_BRI", "002301000999999", "Aminah")); r.status != http.StatusServiceUnavailable || r.body["error"] != "check_unavailable" {
+	if r := c.do("POST", "/api/recipients/check", numberBody("ID_BRI", "002301000999999")); r.status != http.StatusServiceUnavailable || r.body["error"] != "check_unavailable" {
 		t.Errorf("bank down: %d %v", r.status, r.body)
 	}
-	if r := c.do("POST", "/api/recipients", recipientBody("Ibu", "ID_DANA", "002301000123308", "Aminah")); r.status != http.StatusBadRequest {
+	if r := c.do("POST", "/api/recipients/check", numberBody("ID_DANA", "002301000123308")); r.status != http.StatusBadRequest {
 		t.Errorf("BRI number as DANA: %d %v", r.status, r.body)
+	}
+	// A checked number that is not found still cannot be saved.
+	if r := c.do("POST", "/api/recipients", saveBody("Ibu", "ID_BRI", "002301000000001")); r.status != http.StatusNotFound {
+		t.Errorf("save unknown after its check: %d %v", r.status, r.body)
 	}
 	if n := countRecipients(t, db); n != 0 {
 		t.Fatalf("%d recipients, want 0", n)
@@ -113,29 +127,29 @@ func TestUnknownOrUncheckableAccountIsNotSaved(t *testing.T) {
 func TestRecipientInputIsChecked(t *testing.T) {
 	c, db := startRecipientAPI(t)
 	cases := []struct {
+		path        string
 		body        map[string]string
 		field, code string
 	}{
-		{recipientBody("", "ID_BRI", "002301000123308", "Aminah"), "label", "invalid_label"},
-		{recipientBody("   ", "ID_BRI", "002301000123308", "Aminah"), "label", "invalid_label"},
-		{recipientBody(strings.Repeat("a", 31), "ID_BRI", "002301000123308", "Aminah"), "label", "invalid_label"},
-		{recipientBody("Ibu\u0007", "ID_BRI", "002301000123308", "Aminah"), "label", "invalid_label"},
-		{recipientBody("Ibu", "ID_BCA", "002301000123308", "Aminah"), "channel", "invalid_channel"},
-		{recipientBody("Ibu", "ID_BRI", "12345", "Aminah"), "account", "invalid_account"},
-		{recipientBody("Ibu", "ID_BRI", "123456789012", "Aminah"), "account", "invalid_account"},
-		{recipientBody("Ibu", "ID_BRI", "123456789012345678", "Aminah"), "account", "invalid_account"},
-		{recipientBody("Ibu", "ID_BRI", "00230100012330a", "Aminah"), "account", "invalid_account"},
-		{recipientBody("Ibu", "ID_DANA", "0712345678", "Aminah"), "account", "invalid_account"},
-		{recipientBody("Ibu", "ID_GOPAY", "08123", "Aminah"), "account", "invalid_account"},
-		{recipientBody("Ibu", "ID_GOPAY", "08123456789012", "Aminah"), "account", "invalid_account"},
-		{recipientBody("Ibu", "ID_BRI", "002301000123308", "Aminah 2"), "name", "invalid_name"},
-		{recipientBody("Ibu", "ID_BRI", "002301000123308", "A"), "name", "invalid_name"},
+		{"/api/recipients", saveBody("", "ID_BRI", "002301000123308"), "label", "invalid_label"},
+		{"/api/recipients", saveBody("   ", "ID_BRI", "002301000123308"), "label", "invalid_label"},
+		{"/api/recipients", saveBody(strings.Repeat("a", 31), "ID_BRI", "002301000123308"), "label", "invalid_label"},
+		{"/api/recipients", saveBody("Ibu\u0007", "ID_BRI", "002301000123308"), "label", "invalid_label"},
+		{"/api/recipients", saveBody("Ibu", "ID_BRI", "12345"), "account", "invalid_account"},
+		{"/api/recipients/check", numberBody("ID_BCA", "002301000123308"), "channel", "invalid_channel"},
+		{"/api/recipients/check", numberBody("ID_BRI", "12345"), "account", "invalid_account"},
+		{"/api/recipients/check", numberBody("ID_BRI", "123456789012"), "account", "invalid_account"},
+		{"/api/recipients/check", numberBody("ID_BRI", "123456789012345678"), "account", "invalid_account"},
+		{"/api/recipients/check", numberBody("ID_BRI", "00230100012330a"), "account", "invalid_account"},
+		{"/api/recipients/check", numberBody("ID_DANA", "0712345678"), "account", "invalid_account"},
+		{"/api/recipients/check", numberBody("ID_GOPAY", "08123"), "account", "invalid_account"},
+		{"/api/recipients/check", numberBody("ID_GOPAY", "08123456789012"), "account", "invalid_account"},
 	}
 	for _, k := range cases {
-		r := c.do("POST", "/api/recipients", k.body)
+		r := c.do("POST", k.path, k.body)
 		fields, _ := r.body["fields"].(map[string]any)
 		if r.status != http.StatusBadRequest || r.body["error"] != "invalid_input" || fields[k.field] != k.code {
-			t.Errorf("%v: %d %v, want %s=%s", k.body, r.status, r.body, k.field, k.code)
+			t.Errorf("%s %v: %d %v, want %s=%s", k.path, k.body, r.status, r.body, k.field, k.code)
 		}
 	}
 	if n := countRecipients(t, db); n != 0 {
@@ -146,8 +160,12 @@ func TestRecipientInputIsChecked(t *testing.T) {
 // AC-6
 func TestSameRecipientTwiceStaysOneAndAtMostTwenty(t *testing.T) {
 	c, db := startRecipientAPI(t)
-	first := c.do("POST", "/api/recipients", recipientBody("Ibu", "ID_BRI", "002301000123308", "Aminah"))
-	again := c.do("POST", "/api/recipients", recipientBody("Mak", "ID_BRI", "0023-0100-0123-308", "aminah"))
+	first := addRecipient(c, "Ibu", "ID_BRI", "002301000123308")
+	check := c.do("POST", "/api/recipients/check", numberBody("ID_BRI", "0023-0100-0123-308"))
+	if check.status != http.StatusOK || check.body["id"] != first.body["id"] || check.body["label"] != "Ibu" {
+		t.Fatalf("check a saved number: %d %v, first %v", check.status, check.body, first.body)
+	}
+	again := c.do("POST", "/api/recipients", saveBody("Mak", "ID_BRI", "002301000123308"))
 	if again.status != http.StatusOK || again.body["id"] != first.body["id"] || again.body["label"] != "Ibu" {
 		t.Fatalf("again: %d %v, first %v", again.status, again.body, first.body)
 	}
@@ -160,51 +178,69 @@ func TestSameRecipientTwiceStaysOneAndAtMostTwenty(t *testing.T) {
 		SELECT sender_id, 'Isi', 'ID_BRI', '9' || lpad(g::text, 14, '0'), 'AMINAH' FROM recipients, generate_series(1, 19) g`); err != nil {
 		t.Fatal(err)
 	}
-	if r := c.do("POST", "/api/recipients", recipientBody("Adik", "ID_GOPAY", "085711223344", "Budi Santoso")); r.status != http.StatusConflict || r.body["error"] != "too_many_recipients" {
-		t.Fatalf("21st: %d %v", r.status, r.body)
+	if r := c.do("POST", "/api/recipients/check", numberBody("ID_GOPAY", "085711223344")); r.status != http.StatusConflict || r.body["error"] != "too_many_recipients" {
+		t.Fatalf("check at 20: %d %v", r.status, r.body)
 	}
-	// At the limit a wrong name gets the same answer, so the limit tells nothing about the name.
-	if r := c.do("POST", "/api/recipients", recipientBody("Adik", "ID_GOPAY", "085711223344", "Joko")); r.status != http.StatusConflict {
-		t.Fatalf("21st with a wrong name: %d %v", r.status, r.body)
+	// At the limit an unknown number gets the same answer, so the limit tells nothing about the number.
+	if r := c.do("POST", "/api/recipients/check", numberBody("ID_GOPAY", "085700000000")); r.status != http.StatusConflict {
+		t.Fatalf("unknown number at 20: %d %v", r.status, r.body)
 	}
-	// Saving one she already has is still fine at the limit.
-	if r := c.do("POST", "/api/recipients", recipientBody("Ibu", "ID_BRI", "002301000123308", "Aminah")); r.status != http.StatusOK {
+	// A saved one is still fine at the limit.
+	if r := c.do("POST", "/api/recipients/check", numberBody("ID_BRI", "002301000123308")); r.status != http.StatusOK {
 		t.Fatalf("existing at the limit: %d %v", r.status, r.body)
 	}
 }
 
-// AC-10: at most 10 name checks per Pengirim per hour, so names cannot be guessed word by word.
-func TestNameChecksAreLimitedPerHour(t *testing.T) {
+// AC-10: at most 10 number checks per Pengirim per hour, so names cannot be fished from random numbers.
+// Checks of saved numbers and saves do not count.
+func TestNumberChecksAreLimitedPerHour(t *testing.T) {
 	clk := frozenClock(time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC))
 	c, db := startAuthAPI(t, clk.Now)
 	c.do("POST", "/api/signup", signup("Siti Rahayu", "12-345 6789", "482915"))
-	for i := range 10 {
-		if r := c.do("POST", "/api/recipients", recipientBody("Ibu", "ID_BRI", "002301000123308", "Siti")); r.status != http.StatusUnprocessableEntity {
-			t.Fatalf("check %d: %d %v", i+1, r.status, r.body)
-		}
-		clk.Set(clk.Now().Add(time.Minute))
+	if r := addRecipient(c, "Ibu", "ID_BRI", "002301000123308"); r.status != http.StatusCreated {
+		t.Fatalf("first recipient: %d %v", r.status, r.body)
 	}
-	r := c.do("POST", "/api/recipients", recipientBody("Ibu", "ID_BRI", "002301000123308", "Aminah"))
+	for i := range 9 {
+		clk.Set(clk.Now().Add(time.Minute))
+		if r := c.do("POST", "/api/recipients/check", numberBody("ID_BRI", fmt.Sprintf("00230100000000%d", i))); r.status != http.StatusNotFound {
+			t.Fatalf("check %d: %d %v", i+2, r.status, r.body)
+		}
+	}
+	if r := c.do("POST", "/api/recipients/check", numberBody("ID_BRI", "002301000123308")); r.status != http.StatusOK {
+		t.Fatalf("check of a saved number after 10: %d %v", r.status, r.body)
+	}
+	r := c.do("POST", "/api/recipients/check", numberBody("ID_GOPAY", "085711223344"))
 	if r.status != http.StatusTooManyRequests || r.body["error"] != "too_many_checks" {
 		t.Fatalf("11th check: %d %v", r.status, r.body)
 	}
-	if n := countRecipients(t, db); n != 0 {
-		t.Fatalf("%d recipients after the limit, want 0", n)
+	if n := countRecipients(t, db); n != 1 {
+		t.Fatalf("%d recipients after the limit, want 1", n)
 	}
-	clk.Set(clk.Now().Add(51 * time.Minute)) // the first check is now more than an hour old
-	if r := c.do("POST", "/api/recipients", recipientBody("Ibu", "ID_BRI", "002301000123308", "Aminah")); r.status != http.StatusCreated {
+	clk.Set(clk.Now().Add(52 * time.Minute)) // the first check is now more than an hour old
+	if r := addRecipient(c, "Adik", "ID_GOPAY", "085711223344"); r.status != http.StatusCreated {
 		t.Fatalf("after an hour: %d %v", r.status, r.body)
+	}
+	// A check older than an hour no longer lets the number be saved.
+	c.do("POST", "/api/recipients/check", numberBody("ID_DANA", "081234567890"))
+	clk.Set(clk.Now().Add(61 * time.Minute))
+	if r := c.do("POST", "/api/recipients", saveBody("Ibu DANA", "ID_DANA", "081234567890")); r.status != http.StatusConflict || r.body["error"] != "check_first" {
+		t.Fatalf("save after an old check: %d %v", r.status, r.body)
 	}
 }
 
 // AC-7
 func TestRecipientsOnlyForTheirOwner(t *testing.T) {
 	siti, _ := startRecipientAPI(t)
-	siti.do("POST", "/api/recipients", recipientBody("Ibu", "ID_BRI", "002301000123308", "Aminah"))
-	siti.do("POST", "/api/recipients", recipientBody("Adik", "ID_GOPAY", "085711223344", "Budi Santoso"))
+	addRecipient(siti, "Ibu", "ID_BRI", "002301000123308")
+	addRecipient(siti, "Adik", "ID_GOPAY", "085711223344")
 	ahmad := newClient(t, siti.base)
 	ahmad.do("POST", "/api/signup", signup("Ahmad Fauzi", "11-1234 5678", "482915"))
-	ahmad.do("POST", "/api/recipients", recipientBody("Ibu", "ID_DANA", "081234567890", "Aminah"))
+	addRecipient(ahmad, "Ibu", "ID_DANA", "081234567890")
+	// Siti's check does not let Ahmad save the number.
+	siti.do("POST", "/api/recipients/check", numberBody("ID_BRI", "034101000743303"))
+	if r := ahmad.do("POST", "/api/recipients", saveBody("Kakak", "ID_BRI", "034101000743303")); r.status != http.StatusConflict {
+		t.Fatalf("ahmad saves siti's check: %d %v", r.status, r.body)
+	}
 
 	list := func(c *apiClient) []any {
 		r := c.do("GET", "/api/recipients", nil)
@@ -225,7 +261,10 @@ func TestRecipientsOnlyForTheirOwner(t *testing.T) {
 	if r := anon.do("GET", "/api/recipients", nil); r.status != http.StatusUnauthorized {
 		t.Fatalf("no session list: %d", r.status)
 	}
-	if r := anon.do("POST", "/api/recipients", recipientBody("Ibu", "ID_BRI", "002301000123308", "Aminah")); r.status != http.StatusUnauthorized {
+	if r := anon.do("POST", "/api/recipients/check", numberBody("ID_BRI", "002301000123308")); r.status != http.StatusUnauthorized {
+		t.Fatalf("no session check: %d", r.status)
+	}
+	if r := anon.do("POST", "/api/recipients", saveBody("Ibu", "ID_BRI", "002301000123308")); r.status != http.StatusUnauthorized {
 		t.Fatalf("no session save: %d", r.status)
 	}
 	// A new Pengirim has an empty list, not null.

@@ -70,7 +70,7 @@ func TestProfitPerSource(t *testing.T) {
 	e.paidTransfer(t, e.recipient, 50000, "k-00000001")
 	setRate(e.rates, 44028950)
 	e.paidTransfer(t, e.recipient, 1234, "k-00000002")
-	dewi := e.siti.do("POST", "/api/recipients", recipientBody("Dewi", "ID_BRI", "002301000777777", "Dewi Lestari"))
+	dewi := addRecipient(e.siti, "Dewi", "ID_BRI", "002301000777777")
 	failed := e.transfer(t, dewi.body["id"].(float64), "k-00000003")
 	e.round(t)
 	e.xendit.Complete(e.payoutID(t, failed), "FAILED", "INVALID_DESTINATION")
@@ -89,7 +89,7 @@ func TestProfitPerSource(t *testing.T) {
 // AC-3
 func TestLedgerExplorer(t *testing.T) {
 	e := startSendAPI(t) // fund is the topup
-	dewi := e.siti.do("POST", "/api/recipients", recipientBody("Dewi", "ID_BRI", "002301000777777", "Dewi Lestari"))
+	dewi := addRecipient(e.siti, "Dewi", "ID_BRI", "002301000777777")
 	// A refused payout is the quickest way to reversals: the hold and the reserve are both undone.
 	e.xendit.RefuseNext("API_VALIDATION_ERROR")
 	e.stock(t, "fx-buy-1", 50000, 1770000)
@@ -206,7 +206,7 @@ func TestVolumePerDay(t *testing.T) {
 	e.stock(t, "fx-buy-1", 200000, 7080000)
 	today := e.paidTransfer(t, e.recipient, 50000, "k-00000001")
 	yesterday := e.paidTransfer(t, e.recipient, 2000, "k-00000002")
-	dewi := e.siti.do("POST", "/api/recipients", recipientBody("Dewi", "ID_BRI", "002301000777777", "Dewi Lestari"))
+	dewi := addRecipient(e.siti, "Dewi", "ID_BRI", "002301000777777")
 	failed := e.transfer(t, dewi.body["id"].(float64), "k-00000003")
 	e.round(t)
 	e.xendit.Complete(e.payoutID(t, failed), "FAILED", "INVALID_DESTINATION")

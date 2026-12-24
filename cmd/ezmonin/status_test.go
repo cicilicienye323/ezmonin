@@ -96,8 +96,8 @@ func TestBankNoticeIsWrittenOnce(t *testing.T) {
 func TestWalletNotices(t *testing.T) {
 	e := startSendAPI(t)
 	e.stock(t, "fx-buy-1", 10000, 100000)
-	dana := e.siti.do("POST", "/api/recipients", recipientBody("Ibu DANA", "ID_DANA", "081234567890", "Aminah"))
-	gopay := e.siti.do("POST", "/api/recipients", recipientBody("Adik", "ID_GOPAY", "085711223344", "Budi Santoso"))
+	dana := addRecipient(e.siti, "Ibu DANA", "ID_DANA", "081234567890")
+	gopay := addRecipient(e.siti, "Adik", "ID_GOPAY", "085711223344")
 	for _, c := range []struct {
 		recipient apiReply
 		key, want string
@@ -119,7 +119,7 @@ func TestWalletNotices(t *testing.T) {
 func TestFailedTransferHasNoNotice(t *testing.T) {
 	e := startSendAPI(t)
 	e.stock(t, "fx-buy-1", 50000, 1770000)
-	dewi := e.siti.do("POST", "/api/recipients", recipientBody("Dewi", "ID_BRI", "002301000777777", "Dewi Lestari"))
+	dewi := addRecipient(e.siti, "Dewi", "ID_BRI", "002301000777777")
 	id := e.transfer(t, dewi.body["id"].(float64), "k-00000001")
 	e.round(t)
 	e.xendit.Complete(e.payoutID(t, id), "FAILED", "INVALID_DESTINATION")
@@ -141,7 +141,7 @@ func TestTransferListIsOwnNewestFirst(t *testing.T) {
 	ahmad := newClient(t, e.base)
 	ahmad.do("POST", "/api/signup", signup("Ahmad Faiz", "12-987 6543", "771204"))
 	fund(t, e.db, "+60129876543", 100000)
-	ar := ahmad.do("POST", "/api/recipients", recipientBody("Adik", "ID_GOPAY", "085711223344", "Budi Santoso"))
+	ar := addRecipient(ahmad, "Adik", "ID_GOPAY", "085711223344")
 	aq := e.quote(t, ahmad, 5000)
 	if r := ahmad.do("POST", "/api/transfers", sendBody(aq, ar.body["id"].(float64), "771204", "k-ahmad-01")); r.status != http.StatusCreated {
 		t.Fatalf("ahmad send: %d %v", r.status, r.body)

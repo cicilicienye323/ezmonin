@@ -56,7 +56,7 @@ func startSendAPI(t *testing.T) sendEnv {
 	siti := newClient(t, api.URL)
 	siti.do("POST", "/api/signup", signup("Siti Rahayu", "12-345 6789", "482915"))
 	fund(t, db, "+60123456789", 100000)
-	r := siti.do("POST", "/api/recipients", recipientBody("Ibu", "ID_BRI", "002301000123308", "Aminah"))
+	r := addRecipient(siti, "Ibu", "ID_BRI", "002301000123308")
 	if r.status != http.StatusCreated {
 		t.Fatalf("recipient: %d %v", r.status, r.body)
 	}
@@ -289,7 +289,7 @@ func TestSameSendTwiceIsRecordedOnce(t *testing.T) {
 	if r := e.siti.do("POST", "/api/transfers", sendBody(q3, e.recipient, "482915", "k-00000001")); r.status != http.StatusConflict || r.body["error"] != "key_reused" {
 		t.Fatalf("same key, other quote: %d %v", r.status, r.body)
 	}
-	other := e.siti.do("POST", "/api/recipients", recipientBody("Ibu DANA", "ID_DANA", "081234567890", "Aminah"))
+	other := addRecipient(e.siti, "Ibu DANA", "ID_DANA", "081234567890")
 	if r := e.siti.do("POST", "/api/transfers", sendBody(q, other.body["id"].(float64), "482915", "k-00000001")); r.status != http.StatusConflict || r.body["error"] != "key_reused" {
 		t.Fatalf("same key, other recipient: %d %v", r.status, r.body)
 	}
@@ -393,7 +393,7 @@ func TestTransfersOnlyForTheirOwner(t *testing.T) {
 	ahmad := newClient(t, e.base)
 	ahmad.do("POST", "/api/signup", signup("Ahmad Faiz", "12-987 6543", "771204"))
 	fund(t, e.db, "+60129876543", 100000)
-	ar := ahmad.do("POST", "/api/recipients", recipientBody("Adik", "ID_GOPAY", "085711223344", "Budi Santoso"))
+	ar := addRecipient(ahmad, "Adik", "ID_GOPAY", "085711223344")
 	aq := e.quote(t, ahmad, 5000)
 	at := ahmad.do("POST", "/api/transfers", sendBody(aq, ar.body["id"].(float64), "771204", "k-ahmad-01"))
 	if at.status != http.StatusCreated {

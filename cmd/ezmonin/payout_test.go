@@ -215,7 +215,7 @@ func TestSucceededPayoutClosesTheHoldOnce(t *testing.T) {
 // AC-5, money rules 1 and 4
 func TestFailedPayoutRefundsTheWallet(t *testing.T) {
 	e := startSendAPI(t)
-	dewi := e.siti.do("POST", "/api/recipients", recipientBody("Dewi", "ID_BRI", "002301000777777", "Dewi Lestari"))
+	dewi := addRecipient(e.siti, "Dewi", "ID_BRI", "002301000777777")
 	id := e.transfer(t, dewi.body["id"].(float64), "k-00000001")
 	e.stock(t, "fx-buy-1", 50000, 1770000)
 	e.round(t)

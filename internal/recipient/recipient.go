@@ -1,4 +1,4 @@
-// Package recipient holds the input rules for recipients and the simulated bank name check.
+// Package recipient holds the input rules for recipients and the simulated bank name lookup.
 //
 // Xendit sells account name checks as a separate product (Xendit Data Services) that its test
 // mode does not offer, so EZMonin checks names against the small directory below instead.
@@ -108,25 +108,4 @@ func Lookup(channel, account string) (string, error) {
 		return "", ErrNotFound
 	}
 	return name, nil
-}
-
-// Matches says whether the typed name is the bank name, or its first words: case, spaces and
-// punctuation do not count. "Aminah" matches AMINAH; "Amina" and a later word alone do not.
-// A bank name of two or more words needs at least two, so one common first name ("Sri")
-// cannot unlock a full name.
-func Matches(typed, bank string) bool {
-	t, b := words(typed), words(bank)
-	if len(t) < min(2, len(b)) || len(t) == 0 || len(t) > len(b) {
-		return false
-	}
-	for i := range t {
-		if t[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
-func words(s string) []string {
-	return strings.FieldsFunc(strings.ToUpper(s), func(r rune) bool { return !unicode.IsLetter(r) })
 }
