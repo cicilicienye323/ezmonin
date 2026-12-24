@@ -32,15 +32,30 @@ export function LangSwitch() {
   );
 }
 
-// Brand block on top of Pengirim screens: logo and language only, the screen title sits below on white.
-export function Topbar({ children }: { children?: ReactNode }) {
+// Brand block on top of Daftar, Masuk, and Beranda: the logo, and the language unless lang is false.
+export function Topbar({ children, lang = true }: { children?: ReactNode; lang?: boolean }) {
   return (
     <header className="rounded-b-block bg-brand px-6 pt-5 pb-5 text-on-brand">
       <div className="flex h-11 items-center justify-between">
         <span className="text-logo font-extrabold">EZMonin</span>
-        <LangSwitch />
+        {lang && <LangSwitch />}
       </div>
       {children}
+    </header>
+  );
+}
+
+// TitleBar heads every inner Pengirim screen: a back arrow and the screen's name, on white.
+export function TitleBar({ title, onBack }: { title: string; onBack: () => void }) {
+  const t = useT();
+  return (
+    <header className="flex h-14 items-center gap-1 border-b border-panel bg-surface pr-4 pl-2">
+      <button type="button" onClick={onBack} aria-label={t("back")} className={`flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full ${focusRing}`}>
+        <svg width="10" height="16" viewBox="0 0 10 16" fill="none" aria-hidden="true">
+          <path d="M8 2 2 8l6 6" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      <h1 className="min-w-0 truncate text-lg font-bold">{title}</h1>
     </header>
   );
 }

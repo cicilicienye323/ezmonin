@@ -6,7 +6,7 @@ import { formatIDR, formatMYR, formatRate, sendAmount } from "./money";
 import { lockTime } from "./pages";
 import { channelName } from "./recipients";
 import { transferSteps } from "./timeline";
-import { Alert, Field, LangContext, PinField, PrimaryButton, Screen, TextButton, Topbar, useT } from "./ui";
+import { Alert, Field, LangContext, PinField, PrimaryButton, Screen, TitleBar, useT } from "./ui";
 
 type Go = (to: string, replace?: boolean) => void;
 type Problem = { title: string; body: string } | null;
@@ -147,9 +147,15 @@ export function SendPage({ go, onSignedOut }: { go: Go; onSignedOut: () => void 
 
   return (
     <Screen>
-      <Topbar />
-      <div className="flex flex-col gap-6 px-6 pt-8 pb-10">
-        <h1 className="text-[26px] leading-tight font-bold">{step === "confirm" ? t("confirmTitle") : step === "recipient" ? t("chooseRecipient") : t("sendTitle")}</h1>
+      <TitleBar
+        title={step === "confirm" ? t("confirmTitle") : step === "recipient" ? t("chooseRecipient") : t("sendTitle")}
+        onBack={() => {
+          setProblem(null);
+          if (step === "amount") go("/");
+          else setStep(step === "confirm" ? "recipient" : "amount");
+        }}
+      />
+      <div className="flex flex-col gap-6 px-6 pt-6 pb-10">
         {problem && <Alert {...problem} />}
 
         {step === "amount" && (
@@ -253,19 +259,6 @@ export function SendPage({ go, onSignedOut }: { go: Go; onSignedOut: () => void 
             )}
           </form>
         )}
-
-        {step === "amount" ? (
-          <TextButton onClick={() => go("/")}>{t("backHome")}</TextButton>
-        ) : (
-          <TextButton
-            onClick={() => {
-              setProblem(null);
-              setStep(step === "confirm" ? "recipient" : "amount");
-            }}
-          >
-            {t("back")}
-          </TextButton>
-        )}
       </div>
     </Screen>
   );
@@ -348,8 +341,8 @@ export function TransferPage({ id, go, onSignedOut }: { id: string; go: Go; onSi
 
   return (
     <Screen>
-      <Topbar />
-      <div className="flex flex-col gap-6 px-6 pt-8 pb-10">
+      <TitleBar title={t("transferTitle")} onBack={() => go("/")} />
+      <div className="flex flex-col gap-6 px-6 pt-6 pb-10">
         {state.kind === "loading" && (
           <div aria-busy="true" className="flex flex-col gap-3">
             <span className="sr-only">{t("loading")}</span>
@@ -366,7 +359,7 @@ export function TransferPage({ id, go, onSignedOut }: { id: string; go: Go; onSi
         {state.kind === "ready" && (
           <>
             <div role="status" className="flex flex-col gap-2">
-              <h1 className="text-[26px] leading-tight font-bold break-words">{title}</h1>
+              <h2 className="text-[26px] leading-tight font-bold break-words">{title}</h2>
               <p className="text-[15px] leading-6 font-medium">{body}</p>
             </div>
             <Timeline transfer={state.transfer} />
@@ -399,7 +392,6 @@ export function TransferPage({ id, go, onSignedOut }: { id: string; go: Go; onSi
             )}
           </>
         )}
-        <PrimaryButton type="button" onClick={() => go("/")}>{t("backHome")}</PrimaryButton>
       </div>
     </Screen>
   );

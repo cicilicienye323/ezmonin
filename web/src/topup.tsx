@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, type Topup } from "./api";
 import { formatMYR, topupAmount } from "./money";
-import { Alert, Field, PrimaryButton, Screen, TextButton, Topbar, useT } from "./ui";
+import { Alert, Field, PrimaryButton, Screen, TextButton, TitleBar, Topbar, useT } from "./ui";
 
 type Go = (to: string, replace?: boolean) => void;
 type Problem = { title: string; body: string } | null;
@@ -47,9 +47,8 @@ export function TopupPage({ go, onSignedOut }: { go: Go; onSignedOut: () => void
 
   return (
     <Screen>
-      <Topbar />
-      <form noValidate onSubmit={submit} className="flex flex-col gap-6 px-6 pt-8 pb-10">
-        <h1 className="text-[26px] font-bold">{t("topupTitle")}</h1>
+      <TitleBar title={t("topupTitle")} onBack={() => go("/")} />
+      <form noValidate onSubmit={submit} className="flex flex-col gap-6 px-6 pt-6 pb-10">
         {problem && <Alert {...problem} />}
         <Field
           label={t("topupAmountLabel")}
@@ -66,7 +65,6 @@ export function TopupPage({ go, onSignedOut }: { go: Go; onSignedOut: () => void
           autoComplete="off"
         />
         <PrimaryButton busy={busy}>{busy ? t("topupBusy") : t("topupSubmit")}</PrimaryButton>
-        <TextButton onClick={() => go("/")}>{t("backHome")}</TextButton>
       </form>
     </Screen>
   );

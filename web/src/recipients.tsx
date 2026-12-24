@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, type Channel, type Recipient } from "./api";
 import { maskAccount } from "./forms";
 import type { MessageKey } from "./i18n";
-import { Alert, Choice, Field, PrimaryButton, Screen, TextButton, Topbar, useT } from "./ui";
+import { Alert, Choice, Field, PrimaryButton, Screen, TextButton, TitleBar, useT } from "./ui";
 
 type Go = (to: string, replace?: boolean) => void;
 type Problem = { title: string; body: string } | null;
@@ -31,9 +31,8 @@ export function RecipientsPage({ go, onSignedOut }: { go: Go; onSignedOut: () =>
 
   return (
     <Screen>
-      <Topbar />
-      <div className="flex flex-col gap-6 px-6 pt-8 pb-10">
-        <h1 className="text-[26px] font-bold">{t("recipientsTitle")}</h1>
+      <TitleBar title={t("recipientsTitle")} onBack={() => go("/")} />
+      <div className="flex flex-col gap-6 px-6 pt-6 pb-10">
         {state.kind === "loading" && (
           <div aria-busy="true" className="flex flex-col gap-3">
             <span className="sr-only">{t("loading")}</span>
@@ -71,7 +70,6 @@ export function RecipientsPage({ go, onSignedOut }: { go: Go; onSignedOut: () =>
         {state.kind === "ready" && state.list.length < maxRecipients && (
           <PrimaryButton type="button" onClick={() => go("/penerima/baru")}>{t("addRecipient")}</PrimaryButton>
         )}
-        <TextButton onClick={() => go("/")}>{t("backHome")}</TextButton>
       </div>
     </Screen>
   );
@@ -119,9 +117,8 @@ export function NewRecipientPage({ go, onSignedOut }: { go: Go; onSignedOut: () 
 
   return (
     <Screen>
-      <Topbar />
-      <form noValidate onSubmit={submit} className="flex flex-col gap-6 px-6 pt-8 pb-10">
-        <h1 className="text-[26px] font-bold">{t("addRecipient")}</h1>
+      <TitleBar title={t("addRecipient")} onBack={() => go("/penerima")} />
+      <form noValidate onSubmit={submit} className="flex flex-col gap-6 px-6 pt-6 pb-10">
         {problem && <Alert {...problem} />}
         <Field label={t("labelLabel")} value={label} onChange={setLabel} placeholder={t("labelPlaceholder")} help={t("labelHelp")} error={fields.label ? t("invalid_label") : undefined} autoComplete="off" />
         <Choice label={t("channelLabel")} options={channels.map((c) => ({ value: c, label: channelName[c] }))} value={channel} onChange={setChannel} />
