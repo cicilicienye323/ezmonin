@@ -35,6 +35,7 @@ type Session struct {
 	ExpiresAt         int64  `json:"expires_at"`
 	Livemode          bool   `json:"livemode"`
 	IdempotencyKey    string `json:"-"` // the key it was created with, for tests
+	AdaptivePricing   string `json:"-"` // adaptive_pricing[enabled] as sent, for tests
 }
 
 // Server is the fake. Set WebhookURL and Secret before payments are made.
@@ -170,6 +171,7 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 		Status: "open", PaymentStatus: "unpaid", AmountTotal: amount * qty,
 		Currency: f.Get("line_items[0][price_data][currency]"), ClientReferenceID: f.Get("client_reference_id"),
 		SuccessURL: f.Get("success_url"), CancelURL: f.Get("cancel_url"), ExpiresAt: expires, IdempotencyKey: key,
+		AdaptivePricing: f.Get("adaptive_pricing[enabled]"),
 	}
 	s.sessions[id] = cs
 	if key != "" {

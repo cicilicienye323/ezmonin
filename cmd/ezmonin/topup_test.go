@@ -106,6 +106,20 @@ func TestTopupStartsCheckout(t *testing.T) {
 	}
 }
 
+// The real sandbox showed the page in Rupiah to a browser in Indonesia, and then FPX was gone.
+// The wallet is in Ringgit, so Checkout must not offer another currency.
+func TestTopupCheckoutStaysInRinggit(t *testing.T) {
+	e := startTopupAPI(t)
+	r := e.siti.do("POST", "/api/topups", topupBody(5000, "k-00000001"))
+	if r.status != http.StatusCreated {
+		t.Fatalf("create: %d %v", r.status, r.body)
+	}
+	cs, _ := e.stripe.Session(e.sessionOf(t, r.body["id"].(float64)))
+	if cs.AdaptivePricing != "false" {
+		t.Fatalf("adaptive_pricing[enabled] = %q, want false", cs.AdaptivePricing)
+	}
+}
+
 // AC-2
 func TestTopupRefusesAmountsOutsideLimits(t *testing.T) {
 	e := startTopupAPI(t)

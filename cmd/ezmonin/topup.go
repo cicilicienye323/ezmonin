@@ -171,6 +171,8 @@ func (s *topupServer) checkout(ctx context.Context, t topupView, key string) (*s
 		ClientReferenceID: stripe.String(ref),
 		SuccessURL:        stripe.String(s.publicURL + "/topup/" + id),
 		CancelURL:         stripe.String(s.publicURL + "/topup?batal=1"),
+		// The wallet is in Ringgit. Adaptive Pricing showed Rupiah to a browser in Indonesia and hid FPX.
+		AdaptivePricing: &stripe.CheckoutSessionCreateAdaptivePricingParams{Enabled: stripe.Bool(false)},
 	}
 	params.SetIdempotencyKey("topup-" + ref)
 	return s.stripe.V1CheckoutSessions.Create(ctx, params)
