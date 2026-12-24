@@ -268,20 +268,6 @@ export function SwitchLink({ question, label, href, go }: { question: string; la
   );
 }
 
-// TextButton is a quiet action under the main ones, like signing out or going back.
-export function TextButton({ children, onClick, busy }: { children: ReactNode; onClick: () => void; busy?: boolean }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={busy}
-      className={`mx-auto min-h-11 cursor-pointer px-4 text-[15px] font-bold text-ink underline underline-offset-2 disabled:cursor-wait disabled:text-muted ${focusRing}`}
-    >
-      {children}
-    </button>
-  );
-}
-
 // ListRow is one line in a list: a round badge, a title, and a detail under it.
 // With onClick it is a button and shows the › arrow, unless add marks the yellow "+" row on top of a list.
 export function ListRow({ badge, title, detail, onClick, add }: { badge: string; title: string; detail?: string; onClick?: () => void; add?: boolean }) {
