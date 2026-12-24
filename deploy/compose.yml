@@ -1,0 +1,66 @@
+# EZMonin on the server. Code lives in ~/ezmonin-deploy/src, keys in ~/ezmonin-deploy (set-keys.sh).
+# Run from ~/ezmonin-deploy/src: docker compose -f deploy/compose.yml up -d --build
+name: ezmonin
+
+services:
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    env_file: ../../db.env
+    environment:
+      POSTGRES_USER: ezmonin
+      POSTGRES_DB: ezmonin
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "ezmonin"]
+      interval: 5s
+      retries: 12
+    networks: [ezmonin]
+
+  mitra:
+    image: ezmonin-app
+    entrypoint: ["/app/mitra"]
+    restart: unless-stopped
+    environment:
+      MITRA_ADDR: 0.0.0.0:8090
+    networks: [ezmonin]
+
+  api:
+    image: ezmonin-app
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: app
+    restart: unless-stopped
+    env_file: ../../ezmonin.env
+    environment:
+      PORT: "8091"
+      MITRA_URL: ws://mitra:8090/feed
+      PUBLIC_URL: https://ezmonin.sientechauto.my.id
+      # Only the web container talks to the API; it is on this subnet.
+      TRUSTED_PROXIES: 172.30.0.0/24
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [ezmonin]
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: web
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8095:8080"
+    depends_on: [api]
+    networks: [ezmonin]
+
+volumes:
+  pgdata:
+
+networks:
+  ezmonin:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24

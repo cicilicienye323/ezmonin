@@ -7,14 +7,19 @@ import (
 	"log"
 	"math/rand/v2"
 	"net/http"
+	"os"
 	"time"
 
 	"ezmonin/internal/mitra"
 )
 
-const addr = "127.0.0.1:8090" // local only: the API on the same machine is the only client
-
 func main() {
+	// Local only by default: the API on the same machine is the only client. On the server,
+	// MITRA_ADDR opens it on the private Docker network, which publishes no port for it.
+	addr := os.Getenv("MITRA_ADDR")
+	if addr == "" {
+		addr = "127.0.0.1:8090"
+	}
 	srv := mitra.NewServer(mitra.Config{
 		FrankfurterURL:  "https://api.frankfurter.dev",
 		Now:             time.Now,
