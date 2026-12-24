@@ -93,33 +93,39 @@ export function RecipientsPage({ go, onSignedOut }: { go: Go; onSignedOut: () =>
   );
 }
 
-type Fields = Partial<Record<"label" | "channel" | "account" | "name", string>>;
+type Fields = Partial<Record<"label" | "channel" | "account", string>>;
 
 const problems: Record<string, [MessageKey, MessageKey]> = {
-  name_mismatch: ["mismatchTitle", "mismatchBody"],
+  check_first: ["checkFirstTitle", "checkFirstBody"],
   account_not_found: ["accountNotFoundTitle", "accountNotFoundBody"],
   check_unavailable: ["checkUnavailableTitle", "checkUnavailableBody"],
   too_many_recipients: ["tooManyTitle", "tooManyBody"],
   too_many_checks: ["tooManyChecksTitle", "tooManyChecksBody"],
 };
 
-// The words that change with where the money goes: the screen title, the number, and the name.
-const channelWords: Record<Channel, { title: MessageKey; kind: MessageKey; account: MessageKey; holder: MessageKey; holderPlaceholder: MessageKey; placeholder: string }> = {
-  ID_BRI: { title: "titleBRI", kind: "kindBank", account: "accountBRI", holder: "holderLabel", holderPlaceholder: "holderPlaceholder", placeholder: "1234 5678 9012 345" },
-  ID_DANA: { title: "titleDANA", kind: "kindWallet", account: "accountDANA", holder: "holderDANA", holderPlaceholder: "holderDANAPlaceholder", placeholder: "0812 3456 7890" },
-  ID_GOPAY: { title: "titleGOPAY", kind: "kindWallet", account: "accountGOPAY", holder: "holderGOPAY", holderPlaceholder: "holderGOPAYPlaceholder", placeholder: "0812 3456 7890" },
+// The words that change with where the money goes: the screen title, the number, and the bank's name.
+const channelWords: Record<Channel, { title: MessageKey; kind: MessageKey; account: MessageKey; holder: MessageKey; placeholder: string }> = {
+  ID_BRI: { title: "titleBRI", kind: "kindBank", account: "accountBRI", holder: "holderLabel", placeholder: "1234 5678 9012 345" },
+  ID_DANA: { title: "titleDANA", kind: "kindWallet", account: "accountDANA", holder: "holderDANA", placeholder: "0812 3456 7890" },
+  ID_GOPAY: { title: "titleGOPAY", kind: "kindWallet", account: "accountGOPAY", holder: "holderGOPAY", placeholder: "0812 3456 7890" },
 };
 
-// Adding a recipient is two screens: where the money goes, then the number, the name, and a nickname.
+// Adding a recipient is two screens: where the money goes, then the number. Checking the number
+// shows the bank's name; the nickname and Save appear only then.
 export function NewRecipientPage({ go, onSignedOut }: { go: Go; onSignedOut: () => void }) {
   const t = useT();
   const [channel, setChannel] = useState<Channel | null>(null);
   const [label, setLabel] = useState("");
   const [account, setAccount] = useState("");
-  const [name, setName] = useState("");
+  const [holder, setHolder] = useState<string | null>(null);
   const [fields, setFields] = useState<Fields>({});
   const [problem, setProblem] = useState<Problem>(null);
   const [busy, setBusy] = useState(false);
+
+  function typeAccount(v: string) {
+    setAccount(v);
+    setHolder(null); // a changed number needs its own check
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -127,12 +133,17 @@ export function NewRecipientPage({ go, onSignedOut }: { go: Go; onSignedOut: () 
     setBusy(true);
     setProblem(null);
     setFields({});
-    const r = await api.saveRecipient(label, channel, account, name);
+    const r = holder === null ? await api.checkRecipient(channel, account) : await api.saveRecipient(label, channel, account);
     setBusy(false);
-    // Back to the list, which shows the saved recipient on top; the filled form is not kept in history.
-    if (r.ok) return go("/penerima", true);
+    if (r.ok) {
+      if (holder !== null) return go("/penerima", true); // the list shows it on top; the form is not kept in history
+      setHolder(r.data.holder_name);
+      if (r.data.label) setLabel(r.data.label);
+      return;
+    }
     if (r.status === 401) return onSignedOut();
     if (r.error === "invalid_input") return setFields((r.body.fields ?? {}) as Fields);
+    if (r.error === "check_first") setHolder(null);
     const known = problems[r.error];
     setProblem(known ? { title: t(known[0]), body: t(known[1]) } : { title: t("offlineTitle"), body: t("recipientOfflineBody") });
   }
@@ -152,6 +163,7 @@ export function NewRecipientPage({ go, onSignedOut }: { go: Go; onSignedOut: () 
                   detail={t(channelWords[c].kind)}
                   onClick={() => {
                     setChannel(c);
+                    setHolder(null);
                     setFields({});
                     setProblem(null);
                   }}
@@ -173,10 +185,21 @@ export function NewRecipientPage({ go, onSignedOut }: { go: Go; onSignedOut: () 
       <form noValidate onSubmit={submit} className="flex flex-col gap-6 px-6 pt-6 pb-10">
         {problem && <Alert {...problem} />}
         {fields.channel && <Alert title={t("invalid_channel")} body={t("recipientNotSaved")} />}
-        <Field label={t(words.account)} value={account} onChange={setAccount} type="tel" placeholder={words.placeholder} error={accountError} autoComplete="off" />
-        <Field label={t(words.holder)} value={name} onChange={setName} placeholder={t(words.holderPlaceholder)} error={fields.name ? t("invalid_name") : undefined} autoComplete="off" />
-        <Field label={t("labelLabel")} value={label} onChange={setLabel} placeholder={t("labelPlaceholder")} error={fields.label ? t("invalid_label") : undefined} autoComplete="off" />
-        <PrimaryButton busy={busy}>{busy ? t("saveRecipientBusy") : t("saveRecipient")}</PrimaryButton>
+        <Field label={t(words.account)} value={account} onChange={typeAccount} type="tel" placeholder={words.placeholder} error={accountError} autoComplete="off" />
+        {holder !== null && (
+          <>
+            <div aria-live="polite" className="flex flex-col gap-1 rounded-card bg-panel px-4 py-3">
+              <span className="text-sm text-muted">{t(words.holder)}</span>
+              <span className="text-[17px] font-bold">{holder}</span>
+            </div>
+            <Field label={t("labelLabel")} value={label} onChange={setLabel} placeholder={t("labelPlaceholder")} error={fields.label ? t("invalid_label") : undefined} autoComplete="off" />
+          </>
+        )}
+        {holder === null ? (
+          <PrimaryButton busy={busy}>{busy ? t("checkNumberBusy") : t("checkNumber")}</PrimaryButton>
+        ) : (
+          <PrimaryButton busy={busy}>{busy ? t("saveRecipientBusy") : t("saveRecipient")}</PrimaryButton>
+        )}
       </form>
     </Screen>
   );

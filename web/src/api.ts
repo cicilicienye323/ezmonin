@@ -74,8 +74,10 @@ export const api = {
   startTopup: (amount: number, key: string) => call<Topup>("POST", "/api/topups", { amount, key }),
   topup: (id: string) => call<Topup>("GET", `/api/topups/${encodeURIComponent(id)}`),
   recipients: () => call<{ recipients: Recipient[] }>("GET", "/api/recipients"),
-  saveRecipient: (label: string, channel: Channel, account: string, name: string) =>
-    call<Recipient>("POST", "/api/recipients", { label, channel, account, name }),
+  // The bank's name for a number; id and label only when the number is saved already.
+  checkRecipient: (channel: Channel, account: string) =>
+    call<Pick<Recipient, "channel" | "account" | "holder_name"> & Partial<Recipient>>("POST", "/api/recipients/check", { channel, account }),
+  saveRecipient: (label: string, channel: Channel, account: string) => call<Recipient>("POST", "/api/recipients", { label, channel, account }),
   quote: (amount: number) => call<Quote>("POST", "/api/quotes", { amount }),
   // key is one per transfer the Pengirim means to make; sending it again returns the same transfer.
   send: (quoteId: number, recipientId: number, pin: string, key: string) =>
