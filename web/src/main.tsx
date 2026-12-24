@@ -190,7 +190,8 @@ function App() {
   const go = useCallback((to: string, replace = false) => {
     if (replace) history.replaceState(null, "", to);
     else history.pushState(null, "", to);
-    setPath(to);
+    // The route is the path only; a query like ?penerima=3 is read by the screen itself.
+    setPath(to.split("?")[0]);
   }, []);
 
   const route = routeOf(path);

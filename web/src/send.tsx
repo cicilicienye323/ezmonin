@@ -1,12 +1,12 @@
-import { useCallback, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useRef, useState, type FormEvent } from "react";
 import { api, type Quote, type Recipient, type Transfer, type TransferStatus } from "./api";
 import { maskAccount } from "./forms";
 import { fill, type MessageKey } from "./i18n";
 import { formatIDR, formatMYR, formatRate, sendAmount } from "./money";
 import { lockTime } from "./pages";
 import { AddRecipientRow, channelName, NoRecipients, RecipientRow } from "./recipients";
-import { transferSteps } from "./timeline";
-import { Alert, Field, LangContext, PinPad, PrimaryButton, Screen, TitleBar, useT } from "./ui";
+import { receiptHead, receiptTime, shareText, type ReceiptHead } from "./timeline";
+import { Alert, Field, LangContext, PinPad, PrimaryButton, Screen, SecondaryButton, TitleBar, useT } from "./ui";
 
 type Go = (to: string, replace?: boolean) => void;
 type Problem = { title: string; body: string } | null;
@@ -15,15 +15,6 @@ type Step = "amount" | "recipient" | "confirm" | "pin";
 // A quote is locked for 30 seconds. The countdown starts when the quote arrives, so a slow
 // clock on the phone never shows more time than the server gives.
 const quoteLife = 30;
-
-function Row({ label, children, strong }: { label: string; children: ReactNode; strong?: boolean }) {
-  return (
-    <div className={`flex justify-between gap-4 text-[15px] ${strong ? "font-bold" : ""}`}>
-      <span>{label}</span>
-      <span className="text-right tabular-nums">{children}</span>
-    </div>
-  );
-}
 
 // rateText writes a customer rate the way a price tag reads: RM1 = Rp4.375.
 export function rateText(rate: number, t: (k: MessageKey) => string): string {
@@ -77,6 +68,8 @@ export function SendPage({ go, onSignedOut }: { go: Go; onSignedOut: () => void 
   const [balance, setBalance] = useState<number | null>(null);
   const [recipients, setRecipients] = useState<Recipient[] | "error" | null>(null);
   const [recipientId, setRecipientId] = useState<number | null>(null);
+  // "Kirim lagi" on a receipt opens /kirim?penerima=<id>: after the details it skips the recipient list.
+  const [preset] = useState(() => Number(new URLSearchParams(location.search).get("penerima")) || null);
   const [pin, setPin] = useState("");
   const [padError, setPadError] = useState<MessageKey | null>(null);
   // sendOff keeps Kirim off after the server refused this quote, like a short balance or a locked account.
@@ -240,7 +233,16 @@ export function SendPage({ go, onSignedOut }: { go: Go; onSignedOut: () => void 
           <Alert title={t("insufficientTitle")} body={fill(t("insufficientBody"), { balance: formatMYR(balance) })} />
         )}
         {step === "amount" && quote && !expired && !short && (
-          <PrimaryButton type="button" onClick={() => setStep("recipient")}>{t("next")}</PrimaryButton>
+          <PrimaryButton
+            type="button"
+            onClick={() => {
+              const known = Array.isArray(recipients) && recipients.some((p) => p.id === preset);
+              if (known) setRecipientId(preset);
+              setStep(known ? "confirm" : "recipient");
+            }}
+          >
+            {t("next")}
+          </PrimaryButton>
         )}
 
         {step === "recipient" && recipients === null && (
@@ -315,46 +317,34 @@ export function SendPage({ go, onSignedOut }: { go: Go; onSignedOut: () => void 
   );
 }
 
-type TransferState = { kind: "loading" } | { kind: "error" } | { kind: "ready"; transfer: Transfer; balance: number | null };
+type TransferState = { kind: "loading" } | { kind: "error" } | { kind: "ready"; transfer: Transfer };
 
-// The screen reads the transfer again every 2 seconds for 60 seconds until the payout is final.
-const marker = {
-  done: "border-ok bg-ok text-on-primary",
-  waiting: "border-line bg-surface text-transparent",
-  failed: "border-bad bg-bad text-on-primary",
-};
-
-// Timeline shows the five steps with the server's time of each; a step not reached yet is grey.
-function Timeline({ transfer }: { transfer: Transfer }) {
-  const t = useT();
-  const { lang } = useContext(LangContext);
-  return (
-    <ol aria-label={t("stepsLabel")} className="flex flex-col gap-3">
-      {transferSteps(transfer, channelName[transfer.recipient.channel]).map((s) => (
-        <li key={s.key} className="flex items-start gap-3">
-          <span aria-hidden="true" className={`mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border-2 text-[12px] font-bold ${marker[s.state]}`}>
-            {s.state === "failed" ? "!" : "✓"}
-          </span>
-          <span className={`flex-1 text-[15px] leading-6 break-words ${s.state === "waiting" ? "text-muted" : "font-semibold"} ${s.state === "failed" ? "text-bad" : ""}`}>
-            {fill(t(s.key), { ...s.values, ...(s.reason ? { reason: t(s.reason) } : {}) })}
-          </span>
-          <span className="text-[15px] leading-6 text-muted tabular-nums">
-            {s.state === "waiting" ? t("stepWaiting") : s.at ? lockTime(s.at, lang) : ""}
-          </span>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
+// The receipt reads the transfer again every 2 seconds for 60 seconds until the payout is final.
 const pollEvery = 2000;
 const pollFor = 60000;
 const isFinal = (s: TransferStatus) => s === "paid" || s === "failed" || s === "reversed";
 
+function StatusIcon({ icon }: { icon: ReceiptHead["icon"] }) {
+  if (icon === "busy")
+    return (
+      <span aria-hidden="true" className="flex size-16 items-center justify-center rounded-full bg-panel">
+        <span className="size-8 animate-spin rounded-full border-4 border-warn border-t-transparent" />
+      </span>
+    );
+  return (
+    <span aria-hidden="true" className={`flex size-16 items-center justify-center rounded-full text-[28px] font-extrabold ${icon === "ok" ? "bg-ok text-on-primary" : "bg-bad-bg text-bad"}`}>
+      {icon === "ok" ? "✓" : "!"}
+    </span>
+  );
+}
+
+// TransferPage is the receipt of one transfer, like a bank's proof of payment.
 export function TransferPage({ id, go, onSignedOut }: { id: string; go: Go; onSignedOut: () => void }) {
   const t = useT();
+  const { lang } = useContext(LangContext);
   const [state, setState] = useState<TransferState>({ kind: "loading" });
   const [round, setRound] = useState(0);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     let stopped = false;
@@ -362,11 +352,11 @@ export function TransferPage({ id, go, onSignedOut }: { id: string; go: Go; onSi
     const deadline = Date.now() + pollFor;
     setState({ kind: "loading" });
     async function read() {
-      const [r, w] = await Promise.all([api.transfer(id), api.wallet()]);
+      const r = await api.transfer(id);
       if (stopped) return;
       if (!r.ok && r.status === 401) return onSignedOut();
       if (!r.ok && r.status === 404) return go("/", true);
-      if (r.ok) setState({ kind: "ready", transfer: r.data, balance: w.ok ? w.data.balance : null });
+      if (r.ok) setState({ kind: "ready", transfer: r.data });
       else setState((s) => (s.kind === "ready" ? s : { kind: "error" }));
       if (r.ok && isFinal(r.data.status)) return;
       if (Date.now() + pollEvery > deadline) return;
@@ -380,14 +370,19 @@ export function TransferPage({ id, go, onSignedOut }: { id: string; go: Go; onSi
   }, [id, go, onSignedOut, round]);
   const load = () => setRound((n) => n + 1);
 
-  let title = t("transferMadeTitle");
-  let body = t("transferHeld");
-  if (state.kind === "ready") {
-    const tr = state.transfer;
-    if (tr.status === "sent") [title, body] = [fill(t("transferSentTitle"), { bank: channelName[tr.recipient.channel] }), t("transferSentBody")];
-    if (tr.status === "paid") [title, body] = [fill(t("transferPaidTitle"), { name: tr.recipient.holder_name }), t("transferPaidBody")];
-    if (tr.status === "failed") [title, body] = [t("transferFailedTitle"), fill(t("transferFailedBody"), { amount: formatMYR(tr.total) })];
-    if (tr.status === "reversed") [title, body] = [t("stepReversed"), fill(t("transferFailedBody"), { amount: formatMYR(tr.total) })];
+  // share hands the proof to the phone's share sheet; a browser without one copies it instead.
+  async function share(tr: Transfer, title: string, time: string) {
+    const text = shareText(tr, channelName[tr.recipient.channel], time, { title, to: t("recipientRow"), number: t("numberRow") });
+    if (navigator.share) {
+      try {
+        await navigator.share({ title, text });
+      } catch {
+        // Closing the share sheet is not an error.
+      }
+      return;
+    }
+    await navigator.clipboard?.writeText(text);
+    setCopied(true);
   }
 
   return (
@@ -395,10 +390,11 @@ export function TransferPage({ id, go, onSignedOut }: { id: string; go: Go; onSi
       <TitleBar title={t("transferTitle")} onBack={() => go("/")} />
       <div className="flex flex-col gap-6 px-6 pt-6 pb-10">
         {state.kind === "loading" && (
-          <div aria-busy="true" className="flex flex-col gap-3">
+          <div aria-busy="true" className="flex flex-col items-center gap-3">
             <span className="sr-only">{t("loading")}</span>
-            <span aria-hidden="true" className="h-8 w-48 rounded-full bg-ink/8" />
-            <span aria-hidden="true" className="h-32 rounded-card bg-ink/8" />
+            <span aria-hidden="true" className="size-16 rounded-full bg-ink/8" />
+            <span aria-hidden="true" className="h-6 w-48 rounded-full bg-ink/8" />
+            <span aria-hidden="true" className="h-48 w-full rounded-card bg-ink/8" />
           </div>
         )}
         {state.kind === "error" && (
@@ -407,43 +403,71 @@ export function TransferPage({ id, go, onSignedOut }: { id: string; go: Go; onSi
             <PrimaryButton type="button" onClick={load}>{t("transferReload")}</PrimaryButton>
           </>
         )}
-        {state.kind === "ready" && (
-          <>
-            <div role="status" className="flex flex-col gap-2">
-              <h2 className="text-[26px] leading-tight font-bold break-words">{title}</h2>
-              <p className="text-[15px] leading-6 font-medium">{body}</p>
-            </div>
-            <Timeline transfer={state.transfer} />
-            {state.transfer.status === "paid" && state.transfer.notice && (
-              <div className="flex flex-col gap-2 rounded-card bg-panel px-4 py-3.5">
-                <span className="text-[15px] font-bold">{t("noticeTitle")}</span>
-                <p className="rounded-xl bg-surface px-3 py-2.5 text-[15px] leading-6 break-words">{state.transfer.notice}</p>
-                <span className="text-[13px] text-muted">{t("noticeNote")}</span>
-              </div>
-            )}
-            <div className="flex flex-col gap-2 rounded-card border-2 border-line px-4 py-3.5">
-              <Row label={t("toRow")}>
-                <span className="break-words">
-                  {state.transfer.recipient.holder_name} ({channelName[state.transfer.recipient.channel]} {maskAccount(state.transfer.recipient.account)})
-                </span>
-              </Row>
-              <Row label={t("takenRow")} strong>
-                {formatMYR(state.transfer.total)}
-              </Row>
-              <Row label={t("receivedRow")} strong>
-                {formatIDR(state.transfer.idr_amount)}
-              </Row>
-              <Row label={t("rateRow")}>{fill(t("rateValue"), { rate: formatRate(state.transfer.rate) })}</Row>
-            </div>
-            {state.balance !== null && (
-              <div className="flex flex-col gap-1 rounded-card bg-panel px-4 py-3.5">
-                <span className="text-[15px] font-medium">{t("walletNow")}</span>
-                <span className="text-[34px] leading-tight font-extrabold tracking-[-1px] tabular-nums">{formatMYR(state.balance)}</span>
-              </div>
-            )}
-          </>
-        )}
+        {state.kind === "ready" && <Receipt tr={state.transfer} lang={lang} copied={copied} share={share} go={go} />}
       </div>
     </Screen>
+  );
+}
+
+function Receipt({ tr, lang, copied, share, go }: { tr: Transfer; lang: string; copied: boolean; share: (tr: Transfer, title: string, time: string) => void; go: Go }) {
+  const t = useT();
+  const bank = channelName[tr.recipient.channel];
+  const head = receiptHead(tr);
+  const title = fill(t(head.title), { bank });
+  const time = receiptTime(tr.created_at, lang);
+  const row = "flex justify-between gap-4 text-[15px]";
+  return (
+    <>
+      <div role="status" className="flex flex-col items-center gap-1 border-b border-panel pb-6 text-center">
+        <StatusIcon icon={head.icon} />
+        <h2 className="mt-3 text-xl font-bold break-words">{title}</h2>
+        <span className="text-[34px] leading-tight font-extrabold tracking-[-1px] tabular-nums">{formatIDR(tr.idr_amount)}</span>
+        {head.note && <p className="text-sm text-muted">{fill(t(head.note), { bank })}</p>}
+      </div>
+      <dl className="flex flex-col gap-4">
+        <div className={row}>
+          <dt className="text-muted">{t("recipientRow")}</dt>
+          <dd className="text-right break-words">{tr.recipient.holder_name}</dd>
+        </div>
+        <div className={row}>
+          <dt className="text-muted">{t("accountRow")}</dt>
+          <dd className="tabular-nums">{bank} {maskAccount(tr.recipient.account)}</dd>
+        </div>
+        <div className={row}>
+          <dt className="text-muted">{t("rateRow")}</dt>
+          <dd className="tabular-nums">{rateText(tr.rate, t)}</dd>
+        </div>
+        <div className={row}>
+          <dt className="text-muted">{t("feeRow")}</dt>
+          <dd className="tabular-nums">{formatMYR(tr.fee)}</dd>
+        </div>
+        <div className={row}>
+          <dt className="text-muted">{t("totalRow")}</dt>
+          <dd className="font-bold tabular-nums">{formatMYR(tr.total)}</dd>
+        </div>
+        <div className={row}>
+          <dt className="text-muted">{t("timeRow")}</dt>
+          <dd className="tabular-nums">{time}</dd>
+        </div>
+        <div className={row}>
+          <dt className="text-muted">{t("numberRow")}</dt>
+          <dd className="tabular-nums">#{tr.id}</dd>
+        </div>
+      </dl>
+      {tr.status === "paid" && tr.notice && (
+        <div className="flex flex-col gap-2 rounded-card bg-panel px-4 py-3.5">
+          <span className="text-[15px] font-bold">{t("noticeTitle")}</span>
+          <p className="rounded-xl bg-surface px-3 py-2.5 text-[15px] leading-6 break-words">{tr.notice}</p>
+          <span className="text-[13px] text-muted">{t("noticeNote")}</span>
+        </div>
+      )}
+      <div className="flex flex-col gap-3">
+        {tr.status === "paid" && (
+          <PrimaryButton type="button" onClick={() => share(tr, title, time)}>{t("shareProof")}</PrimaryButton>
+        )}
+        {copied && <p role="status" className="text-center text-sm text-muted">{t("proofCopied")}</p>}
+        <SecondaryButton onClick={() => go(`/kirim?penerima=${tr.recipient.id}`)}>{fill(t("sendAgain"), { label: tr.recipient.label })}</SecondaryButton>
+      </div>
+    </>
   );
 }
