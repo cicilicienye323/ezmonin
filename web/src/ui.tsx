@@ -1,4 +1,4 @@
-import { createContext, useContext, useId, useState, type ReactNode } from "react";
+import { createContext, useContext, useId, type ReactNode } from "react";
 import { LANGS, messages, type Lang, type MessageKey } from "./i18n";
 import { onlyDigits } from "./forms";
 
@@ -129,11 +129,9 @@ export function Alert({ title, body }: { title: string; body: string }) {
 
 const helpClass = "text-sm leading-5 tracking-[0.01em]";
 
-function Help({ id, error, help, numeric }: { id: string; error?: string; help?: string; numeric?: boolean }) {
-  // Tabular digits keep "111111" readable; plain text keeps them proportional, see design-system.md.
-  const digits = numeric ? " tabular-nums" : "";
-  if (error) return <span id={id} className={`${helpClass}${digits} font-medium text-bad`}>{error}</span>;
-  if (help) return <span id={id} className={`${helpClass}${digits} text-muted`}>{help}</span>;
+function Help({ id, error, help }: { id: string; error?: string; help?: string }) {
+  if (error) return <span id={id} className={`${helpClass} font-medium text-bad`}>{error}</span>;
+  if (help) return <span id={id} className={`${helpClass} text-muted`}>{help}</span>;
   return null;
 }
 
@@ -174,43 +172,6 @@ export function Field({ label, value, onChange, error, help, placeholder, prefix
         />
       </div>
       <Help id={`${id}-help`} error={error} help={help} />
-    </div>
-  );
-}
-
-// PinField is one real password input laid over six drawn boxes, so keyboards, paste and screen readers just work.
-export function PinField({ label, value, onChange, error, help, autoComplete, invalid, digitsInHelp }: Omit<FieldProps, "placeholder" | "prefix" | "type"> & { digitsInHelp?: boolean }) {
-  const id = useId();
-  const [focused, setFocused] = useState(false);
-  return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-[15px] font-medium">{label}</label>
-      <div className="relative flex gap-2">
-        {Array.from({ length: 6 }, (_, i) => {
-          const next = focused && i === Math.min(value.length, 5);
-          const border = error || invalid ? "border-bad" : next ? "border-ink" : "border-line";
-          return (
-            <span key={i} aria-hidden="true" className={`flex h-14 w-12 items-center justify-center rounded-[14px] border-2 bg-surface text-xl font-bold ${border}`}>
-              {i < value.length ? "●" : ""}
-            </span>
-          );
-        })}
-        <input
-          id={id}
-          type="password"
-          inputMode="numeric"
-          autoComplete={autoComplete}
-          maxLength={6}
-          value={value}
-          onChange={(e) => onChange(onlyDigits(e.target.value))}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
-          aria-invalid={error || invalid ? true : undefined}
-          aria-describedby={error || help ? `${id}-help` : undefined}
-          className="absolute inset-0 cursor-text opacity-0"
-        />
-      </div>
-      <Help id={`${id}-help`} error={error} help={help} numeric={digitsInHelp} />
     </div>
   );
 }

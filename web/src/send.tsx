@@ -1,16 +1,16 @@
 import { useCallback, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api, type Quote, type Recipient, type Transfer, type TransferStatus } from "./api";
 import { maskAccount } from "./forms";
-import { fill } from "./i18n";
+import { fill, type MessageKey } from "./i18n";
 import { formatIDR, formatMYR, formatRate, sendAmount } from "./money";
 import { lockTime } from "./pages";
 import { AddRecipientRow, channelName, NoRecipients, RecipientRow } from "./recipients";
 import { transferSteps } from "./timeline";
-import { Alert, Field, LangContext, PinField, PrimaryButton, Screen, TitleBar, useT } from "./ui";
+import { Alert, Field, LangContext, PinPad, PrimaryButton, Screen, TitleBar, useT } from "./ui";
 
 type Go = (to: string, replace?: boolean) => void;
 type Problem = { title: string; body: string } | null;
-type Step = "amount" | "recipient" | "confirm";
+type Step = "amount" | "recipient" | "confirm" | "pin";
 
 // A quote is locked for 30 seconds. The countdown starts when the quote arrives, so a slow
 // clock on the phone never shows more time than the server gives.
@@ -25,6 +25,45 @@ function Row({ label, children, strong }: { label: string; children: ReactNode; 
   );
 }
 
+// rateText writes a customer rate the way a price tag reads: RM1 = Rp4.375.
+export function rateText(rate: number, t: (k: MessageKey) => string): string {
+  return fill(t("rateValue"), { rate: formatRate(rate) });
+}
+
+// SendDetails is what the quote means, without boxes: the Rupiah received on top, then plain rows.
+function SendDetails({ q, left, expired }: { q: Quote; left: number; expired: boolean }) {
+  const t = useT();
+  const line = "flex items-center justify-between gap-4 border-b border-panel py-3.5 text-[15px]";
+  return (
+    <div className="flex flex-col">
+      <div className="flex flex-col border-b border-panel pb-3.5">
+        <span className="text-sm text-muted">{t("receivedRow")}</span>
+        <span className="text-[34px] leading-tight font-extrabold tracking-[-1px] tabular-nums">{formatIDR(q.idr_amount)}</span>
+      </div>
+      <div className={line}>
+        <span className="flex flex-col">
+          <span>{t("rateRow")}</span>
+          {/* The countdown is read once by screen readers, not every second. */}
+          <span role="timer" aria-live="off" className="text-sm text-muted">
+            {expired ? t("lockOver") : fill(t("lockLeft"), { n: String(left) })}
+          </span>
+        </span>
+        <span className="text-right tabular-nums">{rateText(q.rate, t)}</span>
+      </div>
+      <div className={line}>
+        <span>{t("feeRow")}</span>
+        <span className="tabular-nums">{formatMYR(q.fee)}</span>
+      </div>
+      <div className={`${line} border-b-0 font-bold`}>
+        <span>{t("totalFromBalance")}</span>
+        <span className="tabular-nums">{formatMYR(q.total)}</span>
+      </div>
+    </div>
+  );
+}
+
+// Sending is four screens: the amount with its details, the recipient, Konfirmasi, and the PIN.
+// The PIN goes out on its sixth digit; one key per quote keeps a retry from holding the money twice.
 export function SendPage({ go, onSignedOut }: { go: Go; onSignedOut: () => void }) {
   const t = useT();
   const { lang } = useContext(LangContext);
@@ -39,9 +78,10 @@ export function SendPage({ go, onSignedOut }: { go: Go; onSignedOut: () => void 
   const [recipients, setRecipients] = useState<Recipient[] | "error" | null>(null);
   const [recipientId, setRecipientId] = useState<number | null>(null);
   const [pin, setPin] = useState("");
-  const [pinBad, setPinBad] = useState(false);
+  const [padError, setPadError] = useState<MessageKey | null>(null);
+  // sendOff keeps Kirim off after the server refused this quote, like a short balance or a locked account.
+  const [sendOff, setSendOff] = useState(false);
   const [sending, setSending] = useState(false);
-  // One key per quote: a retry of the same quote keeps it, so the money is held once.
   const intent = useRef<{ quoteId: number; key: string } | null>(null);
 
   const loadRecipients = useCallback(async () => {
@@ -66,6 +106,11 @@ export function SendPage({ go, onSignedOut }: { go: Go; onSignedOut: () => void 
   const expired = quote !== null && left === 0;
   const short = quote !== null && balance !== null && quote.q.total > balance;
 
+  // A rate that runs out while the PIN is typed sends the Pengirim back to Konfirmasi for a new one.
+  useEffect(() => {
+    if (expired && step === "pin" && !sending) setStep("confirm");
+  }, [expired, step, sending]);
+
   async function getQuote(e?: FormEvent) {
     e?.preventDefault();
     if (quoting) return;
@@ -73,6 +118,7 @@ export function SendPage({ go, onSignedOut }: { go: Go; onSignedOut: () => void 
     setInvalid(amount === null);
     if (amount === null) return;
     setProblem(null);
+    setSendOff(false);
     setQuoting(true);
     const r = await api.quote(amount);
     setQuoting(false);
@@ -87,73 +133,84 @@ export function SendPage({ go, onSignedOut }: { go: Go; onSignedOut: () => void 
     setProblem({ title: t("rateUnavailableTitle"), body: t("rateUnavailableBody") });
   }
 
-  async function send(e: FormEvent) {
-    e.preventDefault();
-    if (sending || !quote || recipientId === null || expired) return;
+  // backToConfirm ends the PIN screen with a message on Konfirmasi; Kirim stays off for this quote.
+  function backToConfirm(p: Problem) {
+    setProblem(p);
+    setSendOff(true);
+    setStep("confirm");
+  }
+
+  async function typePin(v: string) {
+    setPin(v);
+    setPadError(null);
+    if (v.length < 6 || sending || !quote || recipientId === null || expired) return;
     if (intent.current?.quoteId !== quote.q.id) intent.current = { quoteId: quote.q.id, key: crypto.randomUUID() };
-    setProblem(null);
     setSending(true);
-    const r = await api.send(quote.q.id, recipientId, pin, intent.current.key);
+    const r = await api.send(quote.q.id, recipientId, v, intent.current.key);
     if (r.ok) return go(`/kiriman/${r.data.id}`, true);
     setSending(false);
     setPin("");
-    setPinBad(r.error === "wrong_pin");
     if (r.status === 401 && r.error !== "wrong_pin") return onSignedOut();
-    if (r.error === "wrong_pin") return setProblem({ title: t("wrongPinTitle"), body: t("wrongPinBody") });
+    if (r.error === "wrong_pin") return setPadError("wrongPinPad");
     if (r.error === "locked") {
       const time = lockTime(String(r.body.locked_until), lang);
-      return setProblem({ title: fill(t("lockedTitle"), { time }), body: fill(t("lockedBody"), { time }) });
+      return backToConfirm({ title: fill(t("lockedTitle"), { time }), body: fill(t("lockedBody"), { time }) });
     }
-    if (r.error === "quote_expired") return setQuote({ ...quote, until: 0 });
-    if (r.error === "insufficient_funds") return setProblem({ title: t("insufficientTitle"), body: fill(t("insufficientBody"), { balance: balance === null ? "" : formatMYR(balance) }) });
-    if (r.error === "offline") return setProblem({ title: t("sendNotMadeTitle"), body: t("sendOfflineBody") });
-    setProblem({ title: t("sendNotMadeTitle"), body: t("sendFailedBody") });
+    if (r.error === "quote_expired") {
+      setQuote({ ...quote, until: 0 });
+      return setStep("confirm");
+    }
+    if (r.error === "insufficient_funds") {
+      const w = await api.wallet();
+      const latest = w.ok ? w.data.balance : balance;
+      if (w.ok) setBalance(w.data.balance);
+      return backToConfirm({ title: t("insufficientTitle"), body: fill(t("insufficientBody"), { balance: latest === null ? "" : formatMYR(latest) }) });
+    }
+    setPadError(r.error === "offline" ? "pinOffline" : "sendFailedPad");
+  }
+
+  function back() {
+    setProblem(null);
+    setPadError(null);
+    if (step === "amount") return go("/");
+    if (step === "pin") return setStep("confirm");
+    setSendOff(false);
+    setStep(step === "confirm" ? "recipient" : "amount");
   }
 
   const chosen = Array.isArray(recipients) ? recipients.find((p) => p.id === recipientId) : undefined;
 
-  const numbers = quote && (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-2 rounded-card border-2 border-line px-4 py-3.5">
-        <Row label={t("rateRow")}>{fill(t("rateValue"), { rate: formatRate(quote.q.rate) })}</Row>
-        <Row label={t("feeRow")}>{formatMYR(quote.q.fee)}</Row>
-        <Row label={t("totalRow")} strong>
-          {formatMYR(quote.q.total)}
-        </Row>
-      </div>
-      <div className="flex flex-col gap-1 rounded-card bg-panel px-4 py-3.5">
-        <span className="text-[15px] font-medium">{t("receivesLabel")}</span>
-        <span className="text-[34px] leading-tight font-extrabold tracking-[-1px] tabular-nums">{formatIDR(quote.q.idr_amount)}</span>
-      </div>
-    </div>
+  // Once the 30 seconds are over, the only way on is a new rate.
+  const renew = quote && expired && (
+    <>
+      <Alert title={t("quoteExpiredTitle")} body={t("quoteExpiredBody")} />
+      <PrimaryButton type="button" busy={quoting} onClick={() => getQuote()}>
+        {quoting ? t("quoteBusy") : t("newQuote")}
+      </PrimaryButton>
+    </>
   );
 
-  // The lock line shows on every step; once the 30 seconds are over, the only way on is a new rate.
-  const lock =
-    quote &&
-    (expired ? (
-      <>
-        <Alert title={t("quoteExpiredTitle")} body={t("quoteExpiredBody")} />
-        <PrimaryButton type="button" busy={quoting} onClick={() => getQuote()}>
-          {quoting ? t("quoteBusy") : t("newQuote")}
-        </PrimaryButton>
-      </>
-    ) : (
-      <p role="timer" aria-live="off" className="text-[15px] font-medium">
-        {fill(t("lockedFor"), { n: String(left) })}
-      </p>
-    ));
+  const titles: Record<Step, MessageKey> = { amount: "sendTitle", recipient: "chooseRecipient", confirm: "confirmTitle", pin: "sendButton" };
+
+  if (step === "pin" && quote && chosen) {
+    return (
+      <Screen>
+        <TitleBar title={t(titles.pin)} onBack={back} />
+        <PinPad
+          title={t("pinEnterTitle")}
+          value={pin}
+          onChange={typePin}
+          error={padError ? t(padError) : undefined}
+          busy={sending ? t("sendBusy") : undefined}
+          autoComplete="current-password"
+        />
+      </Screen>
+    );
+  }
 
   return (
     <Screen>
-      <TitleBar
-        title={step === "confirm" ? t("confirmTitle") : step === "recipient" ? t("chooseRecipient") : t("sendTitle")}
-        onBack={() => {
-          setProblem(null);
-          if (step === "amount") go("/");
-          else setStep(step === "confirm" ? "recipient" : "amount");
-        }}
-      />
+      <TitleBar title={t(titles[step])} onBack={back} />
       <div className="flex flex-col gap-6 px-6 pt-6 pb-10">
         {problem && <Alert {...problem} />}
 
@@ -177,9 +234,8 @@ export function SendPage({ go, onSignedOut }: { go: Go; onSignedOut: () => void 
           </form>
         )}
 
-        {step === "amount" && numbers}
-        {step === "amount" && lock}
-
+        {step === "amount" && quote && <SendDetails q={quote.q} left={left} expired={expired} />}
+        {step === "amount" && renew}
         {step === "amount" && quote && !expired && short && balance !== null && (
           <Alert title={t("insufficientTitle")} body={fill(t("insufficientBody"), { balance: formatMYR(balance) })} />
         )}
@@ -190,7 +246,7 @@ export function SendPage({ go, onSignedOut }: { go: Go; onSignedOut: () => void 
         {step === "recipient" && recipients === null && (
           <div aria-busy="true" className="flex flex-col gap-3">
             <span className="sr-only">{t("loading")}</span>
-            <span aria-hidden="true" className="h-24 rounded-card bg-ink/8" />
+            <span aria-hidden="true" className="h-14 rounded-card bg-ink/8" />
           </div>
         )}
         {step === "recipient" && recipients === "error" && (
@@ -218,6 +274,7 @@ export function SendPage({ go, onSignedOut }: { go: Go; onSignedOut: () => void 
                       : () => {
                           setRecipientId(p.id);
                           setProblem(null);
+                          setSendOff(false);
                           setStep("confirm");
                         }
                   }
@@ -226,32 +283,32 @@ export function SendPage({ go, onSignedOut }: { go: Go; onSignedOut: () => void 
             ))}
           </ul>
         )}
-        {step === "recipient" && Array.isArray(recipients) && recipients.length > 0 && lock}
+        {step === "recipient" && Array.isArray(recipients) && recipients.length > 0 && quote && !expired && (
+          <p className="text-[15px] font-medium">{fill(t("lockedFor"), { n: String(left) })}</p>
+        )}
+        {step === "recipient" && Array.isArray(recipients) && recipients.length > 0 && renew}
 
         {step === "confirm" && quote && chosen && (
-          <form noValidate onSubmit={send} className="flex flex-col gap-6">
-            <div className="flex flex-col gap-2 rounded-card border-2 border-line px-4 py-3.5">
-              <Row label={t("toRow")}>
-                <span className="break-words">
-                  {chosen.holder_name} ({channelName[chosen.channel]})
-                </span>
-              </Row>
-              <Row label={t("takenRow")} strong>
-                {formatMYR(quote.q.total)}
-              </Row>
-              <Row label={t("receivedRow")} strong>
-                {formatIDR(quote.q.idr_amount)}
-              </Row>
-              <Row label={t("rateRow")}>{fill(t("rateValue"), { rate: formatRate(quote.q.rate) })}</Row>
-            </div>
-            {lock}
-            {!expired && (
-              <>
-                <PinField label={t("pinLabel")} value={pin} onChange={setPin} invalid={pinBad} autoComplete="current-password" />
-                <PrimaryButton busy={sending}>{sending ? t("sendBusy") : t("sendNow")}</PrimaryButton>
-              </>
+          <>
+            {short && !problem && balance !== null && <Alert title={t("insufficientTitle")} body={fill(t("insufficientBody"), { balance: formatMYR(balance) })} />}
+            <RecipientRow p={chosen} />
+            <SendDetails q={quote.q} left={left} expired={expired} />
+            {expired ? (
+              renew
+            ) : (
+              <PrimaryButton
+                type="button"
+                off={sendOff || short}
+                onClick={() => {
+                  setPin("");
+                  setPadError(null);
+                  setStep("pin");
+                }}
+              >
+                {t("sendButton")}
+              </PrimaryButton>
             )}
-          </form>
+          </>
         )}
       </div>
     </Screen>
