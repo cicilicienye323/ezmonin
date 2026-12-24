@@ -171,7 +171,6 @@ export function SendPage({ go, onSignedOut }: { go: Go; onSignedOut: () => void 
               prefix="RM"
               inputMode="decimal"
               placeholder="500.00"
-              help={t("sendHelp")}
               error={invalid ? t("topupInvalid") : undefined}
               autoComplete="off"
             />

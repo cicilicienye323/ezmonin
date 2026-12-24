@@ -60,7 +60,6 @@ export function TopupPage({ go, onSignedOut }: { go: Go; onSignedOut: () => void
           prefix="RM"
           inputMode="decimal"
           placeholder="50.00"
-          help={t("topupHelp")}
           error={invalid ? t("topupInvalid") : undefined}
           autoComplete="off"
         />

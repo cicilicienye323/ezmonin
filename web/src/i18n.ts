@@ -59,7 +59,6 @@ const id = {
 
   topupTitle: "Top-up saldo",
   topupAmountLabel: "Jumlah top-up",
-  topupHelp: "RM10 sampai RM5,000. Bayar dengan FPX atau kartu.",
   topupInvalid: "Jumlah RM10 sampai RM5,000, paling banyak 2 angka di belakang titik",
   topupSubmit: "Lanjut ke pembayaran",
   topupBusy: "Membuka pembayaran…",
@@ -121,7 +120,6 @@ const id = {
 
   sendTitle: "Kirim ke Indonesia",
   sendAmountLabel: "Jumlah kirim",
-  sendHelp: "RM10 sampai RM5,000. Biaya kirim RM5.00.",
   quoteButton: "Lihat rincian",
   quoteBusy: "Mengambil kurs…",
   rateRow: "Kurs",
@@ -333,7 +331,6 @@ export const messages: Record<Lang, Record<MessageKey, string>> = {
 
     topupTitle: "Top up balance",
     topupAmountLabel: "Top-up amount",
-    topupHelp: "RM10 to RM5,000. Pay with FPX or card.",
     topupInvalid: "Amount RM10 to RM5,000, at most 2 digits after the point",
     topupSubmit: "Continue to payment",
     topupBusy: "Opening payment…",
@@ -395,7 +392,6 @@ export const messages: Record<Lang, Record<MessageKey, string>> = {
 
     sendTitle: "Send to Indonesia",
     sendAmountLabel: "Amount to send",
-    sendHelp: "RM10 to RM5,000. Transfer fee RM5.00.",
     quoteButton: "See the details",
     quoteBusy: "Getting the rate…",
     rateRow: "Rate",
