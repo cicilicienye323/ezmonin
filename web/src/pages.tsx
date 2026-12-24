@@ -1,10 +1,10 @@
 import { useCallback, useContext, useEffect, useState, type FormEvent } from "react";
 import { api, type Me, type Transfer } from "./api";
-import { checkSignup, retryMinutes, type FieldErrors } from "./forms";
+import { checkName, checkPhone, checkPin, checkSignup, retryMinutes, type FieldErrors } from "./forms";
 import { fill, type MessageKey } from "./i18n";
 import { formatMYR } from "./money";
 import { statusKey } from "./timeline";
-import { Alert, Field, LangContext, PinField, PrimaryButton, Screen, SecondaryButton, SwitchLink, TextButton, Topbar, useT } from "./ui";
+import { Alert, Field, LangContext, PinPad, PrimaryButton, Screen, SecondaryButton, SwitchLink, TextButton, TitleBar, Topbar, useT } from "./ui";
 
 type Nav = { go: (path: string) => void; onSignedIn: (me: Me) => void };
 
@@ -16,111 +16,245 @@ export function lockTime(iso: string, lang: string): string {
   return new Intl.DateTimeFormat(lang === "id" ? "id-ID" : "en-MY", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
 }
 
+// useBlocked keeps the main button off until a time the server named, like the end of a lock.
+function useBlocked() {
+  const [until, setUntil] = useState(0);
+  useEffect(() => {
+    if (!until) return;
+    const timer = setTimeout(() => setUntil(0), Math.max(0, until - Date.now()));
+    return () => clearTimeout(timer);
+  }, [until]);
+  return [until > 0, setUntil] as const;
+}
+
+// retryAt is the time the server's retry_after seconds end, at least one second from now.
+function retryAt(seconds: unknown): number {
+  const s = Number(seconds);
+  return Date.now() + (Number.isFinite(s) && s > 1 ? s : 1) * 1000;
+}
+
+type SignupStep = "details" | "pin" | "pin2";
+
+// Sign-up is three screens: name and phone, the new PIN, the PIN again. The account is made
+// only after the second PIN, in one request, so a step left halfway leaves nothing behind.
 export function SignupPage({ go, onSignedIn }: Nav) {
   const t = useT();
+  const [step, setStep] = useState<SignupStep>("details");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [pin, setPin] = useState("");
   const [pin2, setPin2] = useState("");
   const [errors, setErrors] = useState<FieldErrors>({});
+  const [padError, setPadError] = useState<MessageKey | null>(null);
   const [problem, setProblem] = useState<Problem>(null);
+  const [blocked, setBlockedUntil] = useBlocked();
   const [busy, setBusy] = useState(false);
 
-  async function submit(e: FormEvent) {
+  function details(e: FormEvent) {
     e.preventDefault();
-    if (busy) return;
+    if (blocked) return;
+    const found: FieldErrors = {};
+    const nameError = checkName(name);
+    const phoneError = checkPhone(phone);
+    if (nameError) found.name = nameError;
+    if (phoneError) found.phone = phoneError;
+    setErrors(found);
+    if (Object.keys(found).length > 0) return;
     setProblem(null);
-    const local = checkSignup(pin, pin2);
-    setErrors(local);
-    if (Object.keys(local).length > 0) return;
+    setPin("");
+    setPadError(null);
+    setStep("pin");
+  }
+
+  function typePin(v: string) {
+    setPin(v);
+    setPadError(null);
+    if (v.length < 6) return;
+    const weak = checkPin(v);
+    if (weak) {
+      setPin("");
+      return setPadError(weak as MessageKey);
+    }
+    setPin2("");
+    setStep("pin2");
+  }
+
+  // backToDetails ends the PIN steps with a message on the first screen; the PINs are typed again.
+  function backToDetails(p: Problem, fields: FieldErrors = {}) {
+    setPin("");
+    setPin2("");
+    setErrors(fields);
+    setProblem(p);
+    setStep("details");
+  }
+
+  async function typePin2(v: string) {
+    setPin2(v);
+    setPadError(null);
+    if (v.length < 6 || busy) return;
+    if (checkSignup(pin, v).pin2) {
+      setPin2("");
+      return setPadError("pin_mismatch");
+    }
     setBusy(true);
     const r = await api.signup(name, phone, pin);
     setBusy(false);
     if (r.ok) return onSignedIn(r.data);
+    setPin2("");
     if (r.error === "invalid_input") {
-      setErrors((r.body.fields ?? {}) as FieldErrors);
-    } else if (r.error === "too_many_attempts") {
-      setProblem({ title: t("tooManyTriesTitle"), body: fill(t("tooManyTriesBody"), { n: retryMinutes(r.body.retry_after) }) });
-    } else if (r.error === "phone_taken") {
-      setProblem({ title: t("phoneTakenTitle"), body: t("phoneTakenBody") });
-    } else {
-      setProblem({ title: t("offlineTitle"), body: t("signupOfflineBody") });
+      const fields = (r.body.fields ?? {}) as FieldErrors;
+      if (fields.name || fields.phone) return backToDetails(null, fields);
+      setPin("");
+      setPadError(fieldCodes.has(fields.pin ?? "") ? (fields.pin as MessageKey) : "invalid_pin");
+      return setStep("pin");
     }
+    if (r.error === "too_many_attempts") {
+      setBlockedUntil(retryAt(r.body.retry_after));
+      return backToDetails({ title: t("tooManyTriesTitle"), body: fill(t("tooManyTriesBody"), { n: retryMinutes(r.body.retry_after) }) });
+    }
+    if (r.error === "phone_taken") return backToDetails({ title: t("phoneTakenTitle"), body: t("phoneTakenBody") });
+    setPadError("pinOffline");
   }
 
   const err = (f: keyof FieldErrors) => (errors[f] && fieldCodes.has(errors[f]!) ? t(errors[f] as MessageKey) : undefined);
 
+  if (step !== "details") {
+    const first = step === "pin";
+    return (
+      <Screen>
+        <TitleBar
+          title={t("signupButton")}
+          onBack={() => {
+            setPadError(null);
+            setPin2("");
+            if (first) setStep("details");
+            else {
+              setPin("");
+              setStep("pin");
+            }
+          }}
+        />
+        <PinPad
+          key={step}
+          title={first ? t("pinNewTitle") : t("pinAgainLabel")}
+          value={first ? pin : pin2}
+          onChange={first ? typePin : typePin2}
+          error={padError ? t(padError) : undefined}
+          busy={busy ? t("signupBusy") : undefined}
+          autoComplete="new-password"
+        />
+      </Screen>
+    );
+  }
+
   return (
     <Screen>
       <Topbar />
-      <form noValidate onSubmit={submit} className="flex flex-col gap-6 px-6 pt-8 pb-10">
+      <form noValidate onSubmit={details} className="flex flex-col gap-6 px-6 pt-8 pb-10">
         <h1 className="text-[26px] font-bold">{t("signupTitle")}</h1>
         {problem && <Alert {...problem} />}
         <Field label={t("nameLabel")} value={name} onChange={setName} placeholder={t("namePlaceholder")} error={err("name")} autoComplete="name" />
-        <Field label={t("phoneLabel")} value={phone} onChange={setPhone} prefix="+60" type="tel" placeholder="12-345 6789" help={t("phoneHelp")} error={err("phone")} autoComplete="tel-national" />
-        <PinField label={t("pinNewLabel")} value={pin} onChange={setPin} help={t("pinNewHelp")} error={err("pin")} autoComplete="new-password" digitsInHelp />
-        <PinField label={t("pinAgainLabel")} value={pin2} onChange={setPin2} error={err("pin2")} autoComplete="new-password" />
-        <PrimaryButton busy={busy}>{busy ? t("signupBusy") : t("signupButton")}</PrimaryButton>
+        <Field label={t("phoneLabel")} value={phone} onChange={setPhone} prefix="+60" type="tel" placeholder="12-345 6789" error={err("phone")} autoComplete="tel-national" />
+        <PrimaryButton off={blocked}>{t("next")}</PrimaryButton>
         <SwitchLink question={t("haveAccount")} label={t("loginButton")} href="/masuk" go={go} />
       </form>
     </Screen>
   );
 }
 
+// Sign-in is two screens: the phone number, then the PIN, which is sent on its sixth digit.
 export function LoginPage({ go, onSignedIn }: Nav) {
   const t = useT();
   const { lang } = useContext(LangContext);
+  const [step, setStep] = useState<"phone" | "pin">("phone");
   const [phone, setPhone] = useState("");
+  const [phoneError, setPhoneError] = useState<string | null>(null);
   const [pin, setPin] = useState("");
+  const [padError, setPadError] = useState<MessageKey | null>(null);
   const [problem, setProblem] = useState<Problem>(null);
-  const [pinBad, setPinBad] = useState(false);
+  const [blocked, setBlockedUntil] = useBlocked();
   const [busy, setBusy] = useState(false);
 
-  async function submit(e: FormEvent) {
+  function next(e: FormEvent) {
     e.preventDefault();
-    if (busy) return;
-    setBusy(true);
+    if (blocked) return;
+    const found = checkPhone(phone);
+    setPhoneError(found);
+    if (found) return;
     setProblem(null);
-    const r = await api.login(phone, pin);
+    setPin("");
+    setPadError(null);
+    setStep("pin");
+  }
+
+  async function typePin(v: string) {
+    setPin(v);
+    setPadError(null);
+    if (v.length < 6 || busy) return;
+    setBusy(true);
+    const r = await api.login(phone, v);
     setBusy(false);
     if (r.ok) return onSignedIn(r.data);
     // The typed phone stays; the PIN is cleared so it can be typed again.
     setPin("");
-    if (r.error === "wrong_credentials") {
-      setPinBad(true);
-      setProblem({ title: t("wrongTitle"), body: t("wrongBody") });
-    } else if (r.error === "too_many_attempts") {
-      setPinBad(false);
+    if (r.error === "wrong_credentials") return setPadError("wrongTitle");
+    if (r.error === "too_many_attempts") {
+      setBlockedUntil(retryAt(r.body.retry_after));
       setProblem({ title: t("tooManyTriesTitle"), body: fill(t("tooManyTriesBody"), { n: retryMinutes(r.body.retry_after) }) });
-    } else if (r.error === "locked") {
-      setPinBad(false);
-      const time = lockTime(String(r.body.locked_until), lang);
-      setProblem({ title: fill(t("lockedTitle"), { time }), body: fill(t("lockedBody"), { time }) });
-    } else {
-      setPinBad(false);
-      setProblem({ title: t("offlineTitle"), body: t("loginOfflineBody") });
+      return setStep("phone");
     }
+    if (r.error === "locked") {
+      const until = String(r.body.locked_until);
+      const time = lockTime(until, lang);
+      setBlockedUntil(Math.max(Date.parse(until) || 0, Date.now() + 1000));
+      setProblem({ title: fill(t("lockedTitle"), { time }), body: fill(t("lockedBody"), { time }) });
+      return setStep("phone");
+    }
+    setPadError("pinOffline");
+  }
+
+  if (step === "pin") {
+    return (
+      <Screen>
+        <TitleBar
+          title={t("loginBar")}
+          onBack={() => {
+            setPadError(null);
+            setStep("phone");
+          }}
+        />
+        <PinPad
+          title={t("pinEnterTitle")}
+          value={pin}
+          onChange={typePin}
+          error={padError ? t(padError) : undefined}
+          busy={busy ? t("loginBusy") : undefined}
+          autoComplete="current-password"
+        />
+      </Screen>
+    );
   }
 
   return (
     <Screen>
       <Topbar />
-      <form noValidate onSubmit={submit} className="flex flex-col gap-6 px-6 pt-8 pb-10">
+      <form noValidate onSubmit={next} className="flex flex-col gap-6 px-6 pt-8 pb-10">
         <h1 className="text-[26px] font-bold">{t("loginTitle")}</h1>
         {problem && <Alert {...problem} />}
-        <Field label={t("phoneLabel")} value={phone} onChange={setPhone} prefix="+60" type="tel" placeholder="12-345 6789" autoComplete="tel-national" />
-        <PinField
-          label={t("pinLabel")}
-          value={pin}
+        <Field
+          label={t("phoneLabel")}
+          value={phone}
           onChange={(v) => {
-            setPin(v);
-            setPinBad(false);
+            setPhone(v);
+            setPhoneError(null);
           }}
-          help={t("pinLoginHelp")}
-          invalid={pinBad}
-          autoComplete="current-password"
+          prefix="+60"
+          type="tel"
+          placeholder="12-345 6789"
+          error={phoneError ? t(phoneError as MessageKey) : undefined}
+          autoComplete="tel-national"
         />
-        <PrimaryButton busy={busy}>{busy ? t("loginBusy") : t("loginButton")}</PrimaryButton>
+        <PrimaryButton off={blocked}>{t("next")}</PrimaryButton>
         <SwitchLink question={t("noAccount")} label={t("signupButton")} href="/daftar" go={go} />
       </form>
     </Screen>

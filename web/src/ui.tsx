@@ -161,6 +161,43 @@ export function PinField({ label, value, onChange, error, help, autoComplete, in
   );
 }
 
+// PinPad is a PIN screen like a phone's: the title and six dots in the middle, and the phone's own
+// number keyboard. The parent sends the PIN when the sixth digit arrives, so there is no button.
+// After an error the parent clears the value and the six dots stay red until the next digit.
+export function PinPad({ title, value, onChange, error, busy, autoComplete }: { title: string; value: string; onChange: (v: string) => void; error?: string; busy?: string; autoComplete: string }) {
+  const id = useId();
+  const dot = error && value.length === 0 ? "bg-bad" : "";
+  return (
+    <div className="flex flex-col items-center px-6 pt-36 pb-10 text-center">
+      <h2 className="text-[26px] leading-tight font-bold">
+        <label htmlFor={id}>{title}</label>
+      </h2>
+      <div className="relative mt-1 flex gap-5 px-4 py-4">
+        {Array.from({ length: 6 }, (_, i) => (
+          <span key={i} aria-hidden="true" className={`size-3.5 rounded-full ${dot || (i < value.length ? "bg-ink" : "border-2 border-line")}`} />
+        ))}
+        <input
+          id={id}
+          type="password"
+          inputMode="numeric"
+          autoComplete={autoComplete}
+          autoFocus
+          maxLength={6}
+          value={value}
+          readOnly={!!busy}
+          onChange={(e) => onChange(onlyDigits(e.target.value))}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={`${id}-msg`}
+          className="absolute inset-0 cursor-pointer opacity-0"
+        />
+      </div>
+      <p id={`${id}-msg`} aria-live="polite" className={`mt-1 flex min-h-5 items-center gap-2 text-sm leading-5 font-medium ${error ? "text-bad" : "text-muted"}`}>
+        {error ? error : busy ? <><Spinner />{busy}</> : null}
+      </p>
+    </div>
+  );
+}
+
 // Spinner turns while something is being sent; it takes the colour of the text next to it.
 export function Spinner() {
   return <span aria-hidden="true" className="inline-block size-[18px] shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent" />;

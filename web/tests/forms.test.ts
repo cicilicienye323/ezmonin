@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkSignup, isOffice, maskAccount, onlyDigits, redirectFor, retryMinutes, routeOf, topupIdOf, transferIdOf } from "../src/forms.ts";
+import { checkName, checkPhone, checkPin, checkSignup, isOffice, maskAccount, onlyDigits, redirectFor, retryMinutes, routeOf, topupIdOf, transferIdOf } from "../src/forms.ts";
 
 test("a second PIN that differs is refused before sending", () => {
   assert.deepEqual(checkSignup("482915", "482916"), { pin2: "pin_mismatch" });
@@ -8,6 +8,32 @@ test("a second PIN that differs is refused before sending", () => {
 
 test("matching PINs pass the browser check", () => {
   assert.deepEqual(checkSignup("482915", "482915"), {});
+});
+
+// EZM-26: the same cases the server's sign-up test refuses, caught before the PIN screens.
+test("names follow the server rule", () => {
+  assert.equal(checkName("Siti Rahayu"), null);
+  assert.equal(checkName("  Siti   Rahayu "), null);
+  assert.equal(checkName("S"), "invalid_name");
+  assert.equal(checkName("Siti 2"), "invalid_name");
+  assert.equal(checkName("a".repeat(61)), "invalid_name");
+});
+
+test("phone numbers follow the server rule", () => {
+  assert.equal(checkPhone("12-345 6789"), null);
+  assert.equal(checkPhone("012-345 6789"), null);
+  assert.equal(checkPhone("+60 11-2345 6789"), null);
+  assert.equal(checkPhone("2-345 678"), "invalid_phone");
+  assert.equal(checkPhone("12-345 678a"), "invalid_phone");
+  assert.equal(checkPhone(""), "invalid_phone");
+});
+
+test("easy PINs are refused like on the server", () => {
+  assert.equal(checkPin("482915"), null);
+  assert.equal(checkPin("111111"), "weak_pin");
+  assert.equal(checkPin("123456"), "weak_pin");
+  assert.equal(checkPin("654321"), "weak_pin");
+  assert.equal(checkPin("12345"), "invalid_pin");
 });
 
 test("a PIN box keeps only 6 digits", () => {

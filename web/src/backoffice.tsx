@@ -75,7 +75,6 @@ export function OfficeSignInPage({ onSignedIn }: { onSignedIn: (me: OperatorMe) 
           }}
           type="password"
           placeholder={t("passwordPlaceholder")}
-          help={t("passwordHelp")}
           invalid={passwordBad}
           autoComplete="current-password"
         />

@@ -8,6 +8,31 @@ export function checkSignup(pin: string, pin2: string): FieldErrors {
   return pin === pin2 ? {} : { pin2: "pin_mismatch" };
 }
 
+// The next three copy the server's rules, so a wrong name, phone, or easy PIN is shown on its own
+// screen before the next step. The server checks them again and stays the one that decides.
+
+// checkName mirrors the server: 2 to 60 characters after collapsing spaces, no digits or control characters.
+export function checkName(name: string): string | null {
+  const n = name.trim().split(/\s+/).join(" ");
+  const length = [...n].length;
+  if (length < 2 || length > 60 || /[\p{Nd}\p{Cc}]/u.test(n)) return "invalid_name";
+  return null;
+}
+
+// checkPhone mirrors the server: a Malaysian mobile number, 1 and then 8 or 9 digits, after +60, 60, or 0.
+export function checkPhone(phone: string): string | null {
+  const s = phone.trim().replace(/[ -]/g, "").replace(/^(\+60|60|0)/, "");
+  return /^1\d{8,9}$/.test(s) ? null : "invalid_phone";
+}
+
+// checkPin mirrors the server: 6 digits, not all the same, and not a run going up or down by one.
+export function checkPin(pin: string): string | null {
+  if (!/^\d{6}$/.test(pin)) return "invalid_pin";
+  const steps = [...pin].slice(1).map((c, i) => Number(c) - Number(pin[i]));
+  if ([0, 1, -1].some((d) => steps.every((s) => s === d))) return "weak_pin";
+  return null;
+}
+
 // onlyDigits keeps what a PIN box may hold: up to 6 digits.
 export function onlyDigits(value: string): string {
   return value.replace(/\D/g, "").slice(0, 6);
