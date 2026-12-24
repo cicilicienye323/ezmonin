@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useState, type FormEvent } from "react";
-import { api, type Me, type Transfer } from "./api";
+import { api, type Me, type Topup, type Transfer } from "./api";
 import { checkName, checkPhone, checkPin, checkSignup, formatPhone, initials, retryMinutes, type FieldErrors } from "./forms";
 import { fill, type MessageKey } from "./i18n";
 import { formatMYR } from "./money";
@@ -274,14 +274,94 @@ type WalletState = { kind: "loading" } | { kind: "error" } | { kind: "ready"; ba
 // limit: the home screen shows the newest 5; the API gives up to 20.
 const recentCount = 5;
 
-export function HomePage({ state, reload, go }: { state: HomeState; reload: () => void; go: (path: string) => void }) {
+// Coming back from Stripe proves nothing; the webhook credits. So /topup/<id> is Beranda that reads the
+// top-up every 2 seconds for 60 seconds: a card under the balance while it waits, a sheet once it ends.
+const topupPollEvery = 2000;
+const topupPollFor = 60000;
+
+type TopupView = { topup: Topup | null; slow: boolean };
+
+function useTopupResult(id: string | undefined, go: (path: string, replace?: boolean) => void, onPaid: () => Promise<void>) {
+  const [view, setView] = useState<TopupView | null>(id ? { topup: null, slow: false } : null);
+  useEffect(() => {
+    if (!id) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const deadline = Date.now() + topupPollFor;
+    async function check() {
+      const r = await api.topup(id!);
+      if (stopped) return;
+      // 401 is handled by Beranda's own session check; an unknown top-up just shows Beranda.
+      if (!r.ok && (r.status === 404 || r.status === 401)) return go("/", true);
+      // A paid sheet waits for the new balance, so it never shows the balance from before.
+      if (r.ok && r.data.status === "paid") await onPaid();
+      if (stopped) return;
+      if (r.ok) setView((v) => ({ topup: r.data, slow: v?.slow ?? false }));
+      if (r.ok && r.data.status !== "pending") return;
+      // A failed read counts as still waiting; the next read may work.
+      if (Date.now() + topupPollEvery > deadline) return setView((v) => ({ topup: v?.topup ?? null, slow: true }));
+      timer = setTimeout(check, topupPollEvery);
+    }
+    check();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [id, go, onPaid]);
+  return view;
+}
+
+// TopupWaiting is the card under the balance while Stripe has not confirmed yet.
+function TopupWaiting({ view }: { view: TopupView }) {
+  const t = useT();
+  const amount = view.topup ? formatMYR(view.topup.amount) : "";
+  return (
+    <div role="status" aria-busy={!view.slow || undefined} className="flex gap-3 rounded-card bg-panel px-4 py-3.5">
+      <span aria-hidden="true" className={`mt-0.5 size-[18px] shrink-0 rounded-full border-2 border-warn ${view.slow ? "" : "animate-spin border-t-transparent"}`} />
+      <span className="flex flex-col gap-0.5">
+        <strong className="text-[15px] font-bold">{fill(t(view.slow ? "topupSlowCard" : "topupWaitingCard"), { amount })}</strong>
+        <span className="text-sm leading-5 text-muted">{t(view.slow ? "topupSlowBody" : "topupWaitingBody")}</span>
+      </span>
+    </div>
+  );
+}
+
+// TopupSheet slides up over Beranda when the top-up has ended, paid or not.
+function TopupSheet({ topup, balance, close, go }: { topup: Topup; balance: number | null; close: () => void; go: (path: string, replace?: boolean) => void }) {
+  const t = useT();
+  const paid = topup.status === "paid";
+  return (
+    <div className="fixed inset-0 z-10 mx-auto flex max-w-[390px] flex-col justify-end bg-ink/50" onKeyDown={(e) => e.key === "Escape" && close()}>
+      <div role="dialog" aria-modal="true" aria-labelledby="topup-sheet-title" className="flex flex-col items-center rounded-t-block bg-surface px-6 pt-3 pb-8 text-center">
+        <span aria-hidden="true" className="h-1 w-10 rounded-full bg-line/60" />
+        <span aria-hidden="true" className={`mt-6 flex size-12 items-center justify-center rounded-full text-lg font-bold text-on-primary ${paid ? "bg-ok" : "bg-bad"}`}>{paid ? "✓" : "✕"}</span>
+        <h2 id="topup-sheet-title" className="mt-4 text-xl font-bold">{t(paid ? "topupPaidTitle" : "topupFailedTitle")}</h2>
+        <span className="mt-1 text-[26px] leading-tight font-extrabold tabular-nums">{formatMYR(topup.amount)}</span>
+        <p className="mt-2 text-sm text-muted">{paid && balance !== null ? fill(t("topupPaidBalance"), { balance: formatMYR(balance) }) : paid ? t("topupPaidBody") : t("topupUnchanged")}</p>
+        <div className="mt-6 flex w-full flex-col gap-3">
+          {paid ? (
+            <PrimaryButton type="button" onClick={close}>{t("done")}</PrimaryButton>
+          ) : (
+            <>
+              <PrimaryButton type="button" onClick={() => go("/topup")}>{t("topupAgain")}</PrimaryButton>
+              <SecondaryButton onClick={close}>{t("close")}</SecondaryButton>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function HomePage({ state, reload, go, topupId }: { state: HomeState; reload: () => void; go: (path: string, replace?: boolean) => void; topupId?: string }) {
   const t = useT();
   const [wallet, setWallet] = useState<WalletState>({ kind: "loading" });
 
   const [recent, setRecent] = useState<Transfer[]>([]);
 
-  const loadWallet = useCallback(async () => {
-    setWallet({ kind: "loading" });
+  // quiet keeps the old balance on screen while the new one loads, as after a top-up is paid.
+  const loadWallet = useCallback(async (quiet?: boolean) => {
+    if (!quiet) setWallet({ kind: "loading" });
     const [r, list] = await Promise.all([api.wallet(), api.transfers()]);
     setWallet(r.ok ? { kind: "ready", balance: r.data.balance } : { kind: "error" });
     // The list is extra: when it fails to load, the section stays hidden and the balance still shows.
@@ -295,6 +375,10 @@ export function HomePage({ state, reload, go }: { state: HomeState; reload: () =
 
   // Loading never shows RM0.00: an empty wallet and a balance not loaded yet must look different.
   const view = state.kind === "error" || wallet.kind === "error" ? "error" : state.kind === "ready" && wallet.kind === "ready" ? "ready" : "loading";
+
+  const onPaid = useCallback(() => loadWallet(true), [loadWallet]);
+  const topup = useTopupResult(topupId, go, onPaid);
+  const ended = topup?.topup && topup.topup.status !== "pending";
 
   return (
     <Screen nav={<BottomNav active="home" go={go} />}>
@@ -325,10 +409,11 @@ export function HomePage({ state, reload, go }: { state: HomeState; reload: () =
         </div>
       </Topbar>
       <div className="flex flex-col gap-4 px-6 pt-6 pb-10">
+        {topup?.topup && !ended && <TopupWaiting view={topup} />}
         {view === "error" && (
           <>
             <Alert title={t("homeErrorTitle")} body={t("homeErrorBody")} />
-            <PrimaryButton type="button" onClick={state.kind === "error" ? reload : loadWallet}>{t("homeReload")}</PrimaryButton>
+            <PrimaryButton type="button" onClick={state.kind === "error" ? reload : () => loadWallet()}>{t("homeReload")}</PrimaryButton>
           </>
         )}
         {view === "ready" && recent.length > 0 && (
@@ -351,6 +436,7 @@ export function HomePage({ state, reload, go }: { state: HomeState; reload: () =
           </section>
         )}
       </div>
+      {ended && topup.topup && <TopupSheet topup={topup.topup} balance={wallet.kind === "ready" ? wallet.balance : null} close={() => go("/", true)} go={go} />}
     </Screen>
   );
 }

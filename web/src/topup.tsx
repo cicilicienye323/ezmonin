@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api, type Topup } from "./api";
-import { formatMYR, topupAmount } from "./money";
-import { Alert, Field, PrimaryButton, Screen, TextButton, TitleBar, Topbar, useT } from "./ui";
+import { useRef, useState, type FormEvent } from "react";
+import { api } from "./api";
+import { topupAmount } from "./money";
+import { Alert, Field, PrimaryButton, Screen, TitleBar, useT } from "./ui";
 
 type Go = (to: string, replace?: boolean) => void;
 type Problem = { title: string; body: string } | null;
@@ -65,70 +65,6 @@ export function TopupPage({ go, onSignedOut }: { go: Go; onSignedOut: () => void
         />
         <PrimaryButton busy={busy}>{busy ? t("topupBusy") : t("topupSubmit")}</PrimaryButton>
       </form>
-    </Screen>
-  );
-}
-
-// The result screen only reads the status. Coming back from Stripe proves nothing; the webhook credits.
-const pollEvery = 2000;
-const pollFor = 60000;
-
-export function TopupResultPage({ id, go, onSignedOut }: { id: string; go: Go; onSignedOut: () => void }) {
-  const t = useT();
-  const [topup, setTopup] = useState<Topup | null>(null);
-  // slow: still pending after 60 seconds, the screen stops asking.
-  const [slow, setSlow] = useState(false);
-
-  useEffect(() => {
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const deadline = Date.now() + pollFor;
-    async function check() {
-      const r = await api.topup(id);
-      if (stopped) return;
-      if (!r.ok && r.status === 401) return onSignedOut();
-      if (!r.ok && r.status === 404) return go("/", true);
-      if (r.ok) setTopup(r.data);
-      if (r.ok && r.data.status !== "pending") return;
-      // A failed read counts as still waiting; the next read may work.
-      if (Date.now() + pollEvery > deadline) return setSlow(true);
-      timer = setTimeout(check, pollEvery);
-    }
-    check();
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
-  }, [id, go, onSignedOut]);
-
-  const status = topup?.status ?? "pending";
-  const ended = status === "failed" || status === "expired";
-  let [title, body] = slow ? [t("topupSlowTitle"), t("topupSlowBody")] : [t("topupWaitingTitle"), t("topupWaitingBody")];
-  if (status === "paid") [title, body] = [t("topupPaidTitle"), t("topupPaidBody")];
-  if (ended) [title, body] = [t("topupFailedTitle"), t("topupUnchanged")];
-
-  return (
-    <Screen>
-      <Topbar />
-      <div className="flex flex-col gap-6 px-6 pt-8 pb-10">
-        <div role="status" aria-busy={(status === "pending" && !slow) || undefined} className="flex flex-col gap-2">
-          <h1 className="text-[26px] leading-tight font-bold">{title}</h1>
-          {topup ? (
-            <span className="text-[34px] leading-tight font-extrabold tracking-[-1px] tabular-nums">{formatMYR(topup.amount)}</span>
-          ) : (
-            <span aria-hidden="true" className="h-11 w-40 rounded-2xl bg-ink/8" />
-          )}
-          <p className="text-[15px] leading-6 text-muted">{body}</p>
-        </div>
-        {ended ? (
-          <>
-            <PrimaryButton type="button" onClick={() => go("/topup")}>{t("topupAgain")}</PrimaryButton>
-            <TextButton onClick={() => go("/")}>{t("backHome")}</TextButton>
-          </>
-        ) : (
-          <PrimaryButton type="button" onClick={() => go("/")}>{t("backHome")}</PrimaryButton>
-        )}
-      </div>
     </Screen>
   );
 }

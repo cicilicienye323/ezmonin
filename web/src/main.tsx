@@ -7,7 +7,7 @@ import { initialLang, LANG_STORAGE_KEY, messages, OFFICE_LANG_STORAGE_KEY, type 
 import { AccountPage, HomePage, LoginPage, SignupPage, type HomeState } from "./pages";
 import { NewRecipientPage, RecipientsPage } from "./recipients";
 import { SendPage, TransferPage } from "./send";
-import { TopupPage, TopupResultPage } from "./topup";
+import { TopupPage } from "./topup";
 import { LangContext, LangSwitch } from "./ui";
 import "./index.css";
 
@@ -123,18 +123,23 @@ function SenderApp({ route, path, go }: { route: Route; path: string; go: Go }) 
   let page = null;
   if (route === "status") page = <StatusPage lang={langState.lang} />;
   // While the session check runs, the forms stay hidden so a signed-in visitor never sees them flash.
-  else if (target || (route !== "home" && route !== "account" && session.kind === "unknown")) page = null;
+  else if (target || (route !== "home" && route !== "account" && route !== "topupResult" && session.kind === "unknown")) page = null;
   else if (route === "signup") page = <SignupPage go={go} onSignedIn={signedIn} />;
   else if (route === "login") page = <LoginPage go={go} onSignedIn={signedIn} />;
   else if (route === "topup") page = <TopupPage go={go} onSignedOut={signedOut} />;
-  else if (route === "topupResult" && topupId) page = <TopupResultPage key={topupId} id={topupId} go={go} onSignedOut={signedOut} />;
   else if (route === "recipients") page = <RecipientsPage go={go} onSignedOut={signedOut} />;
   else if (route === "newRecipient") page = <NewRecipientPage go={go} onSignedOut={signedOut} />;
   else if (route === "send") page = <SendPage go={go} onSignedOut={signedOut} />;
   else if (route === "transfer" && transferId) page = <TransferPage key={transferId} id={transferId} go={go} onSignedOut={signedOut} />;
-  else if (route === "home" || route === "account") {
+  else if (route === "home" || route === "account" || route === "topupResult") {
     const state: HomeState = session.kind === "in" ? { kind: "ready", me: session.me } : session.kind === "error" ? { kind: "error" } : { kind: "loading" };
-    page = route === "home" ? <HomePage state={state} reload={reload} go={go} /> : <AccountPage state={state} reload={reload} onSignedOut={signedOut} go={go} />;
+    // /topup/<id> is Beranda with the top-up result; the key starts it fresh when the sheet closes to /.
+    page =
+      route === "account" ? (
+        <AccountPage state={state} reload={reload} onSignedOut={signedOut} go={go} />
+      ) : (
+        <HomePage key={topupId ?? "home"} state={state} reload={reload} go={go} topupId={topupId ?? undefined} />
+      );
   }
   return <LangContext.Provider value={langState}>{page}</LangContext.Provider>;
 }
