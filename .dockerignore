@@ -5,5 +5,4 @@ node_modules
 web/node_modules
 web/dist
 .playwright-mcp
-sien-docs
 docs

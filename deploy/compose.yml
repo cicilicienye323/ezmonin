@@ -37,7 +37,8 @@ services:
     environment:
       PORT: "8091"
       MITRA_URL: ws://mitra:8090/feed
-      PUBLIC_URL: https://ezmonin.sientechauto.my.id
+      # From ~/ezmonin-deploy/site, passed with --env-file ~/ezmonin-deploy/site (see install.sh).
+      PUBLIC_URL: https://${EZMONIN_DOMAIN:?run docker compose with --env-file ~/ezmonin-deploy/site}
       # Only the web container talks to the API; it is on this subnet.
       TRUSTED_PROXIES: 172.30.0.0/24
     depends_on:
