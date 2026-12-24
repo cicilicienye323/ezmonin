@@ -16,17 +16,20 @@ ask() {
   local value
   read -rsp "$1: " value
   echo >&2
-  case "$value" in
-    "$2"*) ;;
-    *) echo "$1 must start with $2, nothing written" >&2; exit 1 ;;
-  esac
+  local ok=no prefix
+  for prefix in $2; do
+    case "$value" in "$prefix"*) ok=yes ;; esac
+  done
+  if [ -n "$2" ] && [ "$ok" = no ]; then
+    echo "$1 must start with one of: $2. Nothing written" >&2; exit 1
+  fi
   case "$value" in
     "" | *[!A-Za-z0-9_-]*) echo "$1 is empty or has unexpected characters, nothing written" >&2; exit 1 ;;
   esac
   printf '%s' "$value"
 }
 
-stripe_key=$(ask STRIPE_SECRET_KEY sk_test_)
+stripe_key=$(ask STRIPE_SECRET_KEY "sk_test_ rk_test_")
 stripe_hook=$(ask STRIPE_WEBHOOK_SECRET whsec_)
 xendit_key=$(ask XENDIT_SECRET_KEY xnd_development_)
 xendit_token=$(ask XENDIT_CALLBACK_TOKEN "")
