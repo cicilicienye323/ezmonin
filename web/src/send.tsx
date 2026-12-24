@@ -195,7 +195,8 @@ export function SendPage({ go, onSignedOut }: { go: Go; onSignedOut: () => void 
           onChange={typePin}
           error={padError ? t(padError) : undefined}
           busy={sending ? t("sendBusy") : undefined}
-          autoComplete="current-password"
+          // off: a saved sign-in PIN filled in by a password manager must not send money on its own.
+          autoComplete="off"
         />
       </Screen>
     );
