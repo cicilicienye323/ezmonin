@@ -4,7 +4,7 @@ import { maskAccount } from "./forms";
 import { fill } from "./i18n";
 import { formatIDR, formatMYR, formatRate, sendAmount } from "./money";
 import { lockTime } from "./pages";
-import { channelName } from "./recipients";
+import { AddRecipientRow, channelName, NoRecipients, RecipientRow } from "./recipients";
 import { transferSteps } from "./timeline";
 import { Alert, Field, LangContext, PinField, PrimaryButton, Screen, TitleBar, useT } from "./ui";
 
@@ -49,7 +49,6 @@ export function SendPage({ go, onSignedOut }: { go: Go; onSignedOut: () => void 
     const r = await api.recipients();
     if (!r.ok && r.status === 401) return onSignedOut();
     setRecipients(r.ok ? r.data.recipients : "error");
-    if (r.ok && r.data.recipients.length > 0) setRecipientId((id) => id ?? r.data.recipients[0].id);
   }, [onSignedOut]);
 
   useEffect(() => {
@@ -201,37 +200,33 @@ export function SendPage({ go, onSignedOut }: { go: Go; onSignedOut: () => void 
           </>
         )}
         {step === "recipient" && Array.isArray(recipients) && recipients.length === 0 && (
-          <>
-            <div className="flex flex-col gap-1 rounded-card bg-panel px-4 py-5">
-              <strong className="text-[17px] font-bold">{t("recipientsEmpty")}</strong>
-            </div>
-            <PrimaryButton type="button" onClick={() => go("/penerima/baru")}>{t("addRecipient")}</PrimaryButton>
-          </>
+          <div className="flex flex-col gap-3">
+            <AddRecipientRow go={go} />
+            <NoRecipients />
+          </div>
         )}
         {step === "recipient" && Array.isArray(recipients) && recipients.length > 0 && (
-          <fieldset className="flex flex-col gap-3">
-            <legend className="sr-only">{t("chooseRecipient")}</legend>
+          <ul className="flex flex-col">
             {recipients.map((p) => (
-              <label
-                key={p.id}
-                className="flex cursor-pointer flex-col gap-1 rounded-card border-2 border-line px-4 py-3.5 has-checked:border-primary has-checked:bg-panel has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink"
-              >
-                <input type="radio" name="recipient" checked={recipientId === p.id} onChange={() => setRecipientId(p.id)} className="sr-only" />
-                <strong className="text-[17px] font-bold break-words">{p.label}</strong>
-                <span className="text-[15px] tabular-nums">
-                  {channelName[p.channel]} {maskAccount(p.account)}
-                </span>
-                <span className="text-[15px] break-words">
-                  {t("nameAtBank")} <b>{p.holder_name}</b> <span className="font-bold text-ok">{t("nameMatches")}</span>
-                </span>
-              </label>
+              <li key={p.id}>
+                {/* Tapping a recipient goes straight to Konfirmasi; after 30 seconds only a new rate goes on. */}
+                <RecipientRow
+                  p={p}
+                  onClick={
+                    expired
+                      ? undefined
+                      : () => {
+                          setRecipientId(p.id);
+                          setProblem(null);
+                          setStep("confirm");
+                        }
+                  }
+                />
+              </li>
             ))}
-          </fieldset>
+          </ul>
         )}
         {step === "recipient" && Array.isArray(recipients) && recipients.length > 0 && lock}
-        {step === "recipient" && chosen && !expired && (
-          <PrimaryButton type="button" onClick={() => setStep("confirm")}>{t("next")}</PrimaryButton>
-        )}
 
         {step === "confirm" && quote && chosen && (
           <form noValidate onSubmit={send} className="flex flex-col gap-6">

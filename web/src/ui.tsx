@@ -321,23 +321,24 @@ export function TextButton({ children, onClick, busy }: { children: ReactNode; o
   );
 }
 
-// Choice is one pick out of a few, as real radio inputs drawn as pills, so keyboards and screen readers just work.
-export function Choice<T extends string>({ label, options, value, onChange }: { label: string; options: { value: T; label: string }[]; value: T; onChange: (v: T) => void }) {
-  const name = useId();
+// ListRow is one line in a list: a round badge, a title, and a detail under it.
+// With onClick it is a button and shows the › arrow, unless add marks the yellow "+" row on top of a list.
+export function ListRow({ badge, title, detail, onClick, add }: { badge: string; title: string; detail?: string; onClick?: () => void; add?: boolean }) {
+  const inner = (
+    <>
+      <span aria-hidden="true" className={`flex size-11 shrink-0 items-center justify-center rounded-full font-bold ${add ? "bg-brand text-[22px] text-on-brand" : "bg-panel text-[15px]"}`}>{badge}</span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="text-base font-bold break-words">{title}</span>
+        {detail && <span className="text-sm break-words text-muted">{detail}</span>}
+      </span>
+      {onClick && !add && <span aria-hidden="true" className="text-[26px] font-medium text-muted">›</span>}
+    </>
+  );
+  const row = "flex min-h-[70px] w-full items-center gap-3.5 py-3 text-left";
+  if (!onClick) return <div className={row}>{inner}</div>;
   return (
-    <fieldset className="flex flex-col gap-1.5">
-      <legend className="mb-1.5 text-[15px] font-medium">{label}</legend>
-      <div className="flex gap-2">
-        {options.map((o) => (
-          <label
-            key={o.value}
-            className="flex h-12 flex-1 cursor-pointer items-center justify-center rounded-full border-2 border-line text-base font-bold has-checked:border-primary has-checked:bg-primary has-checked:text-on-primary has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink"
-          >
-            <input type="radio" name={name} value={o.value} checked={value === o.value} onChange={() => onChange(o.value)} className="sr-only" />
-            {o.label}
-          </label>
-        ))}
-      </div>
-    </fieldset>
+    <button type="button" onClick={onClick} className={`${row} cursor-pointer rounded-card ${focusRing}`}>
+      {inner}
+    </button>
   );
 }
