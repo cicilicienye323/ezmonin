@@ -1,10 +1,10 @@
 import { useCallback, useContext, useEffect, useState, type FormEvent } from "react";
 import { api, type Me, type Transfer } from "./api";
-import { checkName, checkPhone, checkPin, checkSignup, retryMinutes, type FieldErrors } from "./forms";
+import { checkName, checkPhone, checkPin, checkSignup, formatPhone, initials, retryMinutes, type FieldErrors } from "./forms";
 import { fill, type MessageKey } from "./i18n";
 import { formatMYR } from "./money";
 import { statusKey } from "./timeline";
-import { Alert, Field, LangContext, PinPad, PrimaryButton, Screen, SecondaryButton, SwitchLink, TextButton, TitleBar, Topbar, useT } from "./ui";
+import { Alert, BottomNav, Field, focusRing, LangContext, LangSwitch, PinPad, PrimaryButton, Screen, SecondaryButton, Spinner, SwitchLink, TitleBar, Topbar, useT } from "./ui";
 
 type Nav = { go: (path: string) => void; onSignedIn: (me: Me) => void };
 
@@ -274,9 +274,8 @@ type WalletState = { kind: "loading" } | { kind: "error" } | { kind: "ready"; ba
 // limit: the home screen shows the newest 5; the API gives up to 20.
 const recentCount = 5;
 
-export function HomePage({ state, reload, onSignedOut, go }: { state: HomeState; reload: () => void; onSignedOut: () => void; go: (path: string) => void }) {
+export function HomePage({ state, reload, go }: { state: HomeState; reload: () => void; go: (path: string) => void }) {
   const t = useT();
-  const [busy, setBusy] = useState(false);
   const [wallet, setWallet] = useState<WalletState>({ kind: "loading" });
 
   const [recent, setRecent] = useState<Transfer[]>([]);
@@ -297,16 +296,9 @@ export function HomePage({ state, reload, onSignedOut, go }: { state: HomeState;
   // Loading never shows RM0.00: an empty wallet and a balance not loaded yet must look different.
   const view = state.kind === "error" || wallet.kind === "error" ? "error" : state.kind === "ready" && wallet.kind === "ready" ? "ready" : "loading";
 
-  async function logout() {
-    setBusy(true);
-    await api.logout();
-    setBusy(false);
-    onSignedOut();
-  }
-
   return (
-    <Screen>
-      <Topbar>
+    <Screen nav={<BottomNav active="home" go={go} />}>
+      <Topbar lang={false}>
         <div className="mt-8 flex flex-col" aria-busy={view === "loading" || undefined}>
           {view === "loading" && (
             <>
@@ -358,8 +350,63 @@ export function HomePage({ state, reload, onSignedOut, go }: { state: HomeState;
             </ul>
           </section>
         )}
-        <TextButton onClick={() => go("/penerima")}>{t("recipientsLink")}</TextButton>
-        <TextButton onClick={logout} busy={busy}>{t("logoutButton")}</TextButton>
+      </div>
+    </Screen>
+  );
+}
+
+// AccountPage is the Akun tab: who is signed in, the language, and signing out.
+export function AccountPage({ state, reload, onSignedOut, go }: { state: HomeState; reload: () => void; onSignedOut: () => void; go: (path: string) => void }) {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+
+  async function logout() {
+    setBusy(true);
+    await api.logout();
+    setBusy(false);
+    onSignedOut();
+  }
+
+  const row = "flex min-h-[70px] items-center gap-3.5 border-b border-panel";
+  return (
+    <Screen nav={<BottomNav active="account" go={go} />}>
+      <div className="flex flex-col px-6 pt-7 pb-10">
+        <h1 className="text-[26px] font-bold">{t("accountTitle")}</h1>
+        <div className="mt-6 flex flex-col">
+          {state.kind === "loading" && (
+            <div aria-busy="true" className={row}>
+              <span className="sr-only">{t("loading")}</span>
+              <span aria-hidden="true" className="size-11 rounded-full bg-ink/8" />
+              <span aria-hidden="true" className="h-5 w-40 rounded-full bg-ink/8" />
+            </div>
+          )}
+          {state.kind === "error" && (
+            <div className="flex flex-col gap-4 pb-4">
+              <Alert title={t("homeErrorTitle")} body={t("homeErrorBody")} />
+              <PrimaryButton type="button" onClick={reload}>{t("homeReload")}</PrimaryButton>
+            </div>
+          )}
+          {state.kind === "ready" && (
+            <div className={row}>
+              <span aria-hidden="true" className="flex size-11 shrink-0 items-center justify-center rounded-full bg-panel text-[15px] font-bold">{initials(state.me.name)}</span>
+              <span className="flex min-w-0 flex-col">
+                <span className="text-base font-bold break-words">{state.me.name}</span>
+                <span className="text-sm text-muted tabular-nums">{formatPhone(state.me.phone)}</span>
+              </span>
+            </div>
+          )}
+          <div className={`${row} justify-between`}>
+            <span className="text-base font-semibold">{t("languageRow")}</span>
+            <LangSwitch />
+          </div>
+          <button type="button" onClick={logout} disabled={busy} className={`${row} w-full cursor-pointer justify-between text-left text-base font-semibold text-bad disabled:cursor-wait ${focusRing}`}>
+            <span className="flex items-center gap-2.5">
+              {busy && <Spinner />}
+              {t("logoutButton")}
+            </span>
+            <span aria-hidden="true" className="text-[26px] font-medium text-muted">›</span>
+          </button>
+        </div>
       </div>
     </Screen>
   );

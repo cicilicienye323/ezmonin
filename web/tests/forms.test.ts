@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkName, checkPhone, checkPin, checkSignup, isOffice, maskAccount, onlyDigits, redirectFor, retryMinutes, routeOf, topupIdOf, transferIdOf } from "../src/forms.ts";
+import { checkName, checkPhone, checkPin, checkSignup, formatPhone, initials, isOffice, maskAccount, onlyDigits, redirectFor, retryMinutes, routeOf, topupIdOf, transferIdOf } from "../src/forms.ts";
 
 test("a second PIN that differs is refused before sending", () => {
   assert.deepEqual(checkSignup("482915", "482916"), { pin2: "pin_mismatch" });
@@ -118,4 +118,23 @@ test("the wait after too many tries is shown in whole minutes, rounded up", () =
   assert.equal(retryMinutes(61), "2");
   assert.equal(retryMinutes(1), "1");
   assert.equal(retryMinutes(undefined), "1");
+});
+
+// EZM-31: the Akun screen and the recipient rows show a round badge and the phone as typed.
+test("initials take the first letter of the first two words", () => {
+  assert.equal(initials("Siti Rahayu"), "SR");
+  assert.equal(initials("Ibu"), "I");
+  assert.equal(initials(" adik  budi santoso "), "AB");
+});
+
+test("a stored phone is written back the way it was typed", () => {
+  assert.equal(formatPhone("+60123456789"), "+60 12-345 6789");
+  assert.equal(formatPhone("+601123456789"), "+60 11-2345 6789");
+  assert.equal(formatPhone("bukan nomor"), "bukan nomor");
+});
+
+test("the account screen needs a Pengirim session", () => {
+  assert.equal(routeOf("/akun/"), "account");
+  assert.equal(redirectFor(routeOf("/akun"), "out"), "/masuk");
+  assert.equal(redirectFor(routeOf("/akun"), "in"), null);
 });

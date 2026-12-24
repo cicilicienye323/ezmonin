@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, type Channel, type Recipient } from "./api";
 import { maskAccount } from "./forms";
 import type { MessageKey } from "./i18n";
-import { Alert, Choice, Field, PrimaryButton, Screen, TextButton, TitleBar, useT } from "./ui";
+import { Alert, BottomNav, Choice, Field, PrimaryButton, Screen, TextButton, TitleBar, useT } from "./ui";
 
 type Go = (to: string, replace?: boolean) => void;
 type Problem = { title: string; body: string } | null;
@@ -30,9 +30,9 @@ export function RecipientsPage({ go, onSignedOut }: { go: Go; onSignedOut: () =>
   }, [load]);
 
   return (
-    <Screen>
-      <TitleBar title={t("recipientsTitle")} onBack={() => go("/")} />
-      <div className="flex flex-col gap-6 px-6 pt-6 pb-10">
+    <Screen nav={<BottomNav active="recipients" go={go} />}>
+      <div className="flex flex-col gap-6 px-6 pt-7 pb-10">
+        <h1 className="text-[26px] font-bold">{t("recipientsTitle")}</h1>
         {state.kind === "loading" && (
           <div aria-busy="true" className="flex flex-col gap-3">
             <span className="sr-only">{t("loading")}</span>

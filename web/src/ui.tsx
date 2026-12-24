@@ -60,8 +60,62 @@ export function TitleBar({ title, onBack }: { title: string; onBack: () => void 
   );
 }
 
-export function Screen({ children }: { children: ReactNode }) {
-  return <div className="mx-auto min-h-screen max-w-[390px] bg-surface text-ink">{children}</div>;
+export function Screen({ children, nav }: { children: ReactNode; nav?: ReactNode }) {
+  return (
+    <div className={`mx-auto min-h-screen max-w-[390px] bg-surface text-ink ${nav ? "pb-20" : ""}`}>
+      {children}
+      {nav}
+    </div>
+  );
+}
+
+export type Tab = "home" | "recipients" | "account";
+
+const tabIcons: Record<Tab, ReactNode> = {
+  home: <path d="M4 10.5 12 4l8 6.5V20h-5.5v-5.5h-5V20H4z" />,
+  recipients: (
+    <>
+      <circle cx="9" cy="8" r="3.5" />
+      <path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5M15.5 4.8a3.5 3.5 0 0 1 0 6.4M18 14.8c2 .7 3.2 2.4 3.5 5.2" />
+    </>
+  ),
+  account: (
+    <>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4.5 21c.7-4 3.6-6.5 7.5-6.5s6.8 2.5 7.5 6.5" />
+    </>
+  ),
+};
+
+// BottomNav switches between the three tabs: Beranda, Penerima, Akun. Inner screens do not show it.
+export function BottomNav({ active, go }: { active: Tab; go: (path: string) => void }) {
+  const t = useT();
+  const tabs: { tab: Tab; path: string; label: string }[] = [
+    { tab: "home", path: "/", label: t("navHome") },
+    { tab: "recipients", path: "/penerima", label: t("recipientsTitle") },
+    { tab: "account", path: "/akun", label: t("accountTitle") },
+  ];
+  return (
+    <nav aria-label={t("navLabel")} className="fixed inset-x-0 bottom-0 mx-auto flex h-20 max-w-[390px] border-t border-panel bg-surface pt-2">
+      {tabs.map(({ tab, path, label }) => (
+        <a
+          key={tab}
+          href={path}
+          aria-current={tab === active ? "page" : undefined}
+          onClick={(e) => {
+            e.preventDefault();
+            if (tab !== active) go(path);
+          }}
+          className={`flex h-[52px] flex-1 flex-col items-center gap-1 text-xs ${tab === active ? "font-bold text-ink" : "font-medium text-muted"} ${focusRing}`}
+        >
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={tab === active ? 2 : 1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            {tabIcons[tab]}
+          </svg>
+          {label}
+        </a>
+      ))}
+    </nav>
+  );
 }
 
 export function Alert({ title, body }: { title: string; body: string }) {

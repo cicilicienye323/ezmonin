@@ -49,6 +49,7 @@ export type Route =
   | "newRecipient"
   | "send"
   | "transfer"
+  | "account"
   | "notFound"
   | "office"
   | "officeSignIn"
@@ -70,6 +71,8 @@ export function routeOf(path: string): Route {
   if (topupIdOf(p)) return "topupResult";
   if (transferIdOf(p)) return "transfer";
   switch (p) {
+    case "/akun":
+      return "account";
     case "/kirim":
       return "send";
     case "/penerima":
@@ -117,7 +120,7 @@ export function isOffice(route: Route): boolean {
 // signedInArea lists the Pengirim screens that need a session. A failed session check keeps them
 // on screen with their own error, instead of sending to sign-in.
 export function signedInArea(route: Route): boolean {
-  return ["home", "topup", "topupResult", "recipients", "newRecipient", "send", "transfer"].includes(route);
+  return ["home", "topup", "topupResult", "recipients", "newRecipient", "send", "transfer", "account"].includes(route);
 }
 
 // maskAccount shows only the last 4 digits of a recipient's number.
@@ -129,4 +132,22 @@ export function maskAccount(account: string): string {
 export function retryMinutes(seconds: unknown): string {
   const s = Number(seconds);
   return String(Number.isFinite(s) && s > 60 ? Math.ceil(s / 60) : 1);
+}
+
+// initials are the first letters of the first two words, for the round badge in lists: "Adik Budi" is "AB".
+export function initials(name: string): string {
+  return name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => [...w][0] ?? "")
+    .join("")
+    .toUpperCase();
+}
+
+// formatPhone writes the stored +601XXXXXXXX(X) the way it was typed on sign-up: +60 12-345 6789.
+export function formatPhone(phone: string): string {
+  const n = phone.replace(/^\+60/, "");
+  if (!/^1\d{8,9}$/.test(n)) return phone;
+  return `+60 ${n.slice(0, 2)}-${n.slice(2, -4)} ${n.slice(-4)}`;
 }
